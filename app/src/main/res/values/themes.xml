@@ -3,10 +3,15 @@
     <style name="OpenTAKICU" parent="Theme.Material3.Dark.NoActionBar">
         <!-- Customize your light theme here. -->
         <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
-        <item name="colorPrimary">@color/appColor</item>
-        <item name="colorPrimaryDark">@android:color/black</item>
-        <item name="colorAccent">@color/appColor</item>
-        <item name="android:colorBackground">@color/black</item>
+        <item name="colorPrimary">#D4AF37</item>
+        <item name="colorOnPrimary">#071426</item>
+        <item name="colorSecondary">#F4D477</item>
+        <item name="colorOnSecondary">#071426</item>
+        <item name="colorSurface">#071426</item>
+        <item name="colorOnSurface">#FFFFFFFF</item>
+        <item name="colorPrimaryDark">#071426</item>
+        <item name="colorAccent">#D4AF37</item>
+        <item name="android:colorBackground">#071426</item>
         <!--<item name="android:buttonStyle">@style/buttonStyle</item>-->
         <!--<item name="buttonStyle">@style/buttonStyle</item>-->
         <!--<item name="colorOnSecondary">#FFFF0000</item>
