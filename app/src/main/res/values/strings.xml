@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">OpenTAK ICU</string>
+    <string name="app_name">MS LIVE PRO</string>
     <string name="version">Version: %1$s</string>
     <string name="action_settings">Settings</string>
     <!-- Strings used for fragments for navigation -->
@@ -70,7 +70,7 @@
     <string name="screen">Screen</string>
     <string name="internal">Internal</string>
     <string name="hint_protocol">protocol://yourendpoint</string>
-    <string name="welcome_to_open_tak_icu">Welcome to OpenTAK ICU</string>
+    <string name="welcome_to_open_tak_icu">Welcome to MS LIVE PRO</string>
     <string name="app_intro_welcome_msg">Let\'s get you set up</string>
     <string name="permissions">Permissions</string>
     <string name="permissions_slide_description">Please grant the necessary permissions</string>
