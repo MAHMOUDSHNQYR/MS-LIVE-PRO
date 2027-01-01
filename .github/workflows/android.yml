@@ -1,0 +1,27 @@
+name: MS LIVE PRO APK
+
+on:
+  push:
+    branches: [master, ms-live-pro-dev]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ms-live-pro-dev
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37"
+      - run: chmod +x gradlew
+      - run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MS-LIVE-PRO
+          path: app/build/outputs/apk/debug/*.apk
