@@ -25,7 +25,26 @@ jobs:
 
       - run: ./gradlew assembleDebug --stacktrace
 
+      - name: Sign APK with persistent key
+        shell: bash
+        env:
+          MS_KEYSTORE: ${{ secrets.MS_LIVE_KEYSTORE }}
+          MS_PASSWORD: ${{ secrets.MS_LIVE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keyfile="$(mktemp)"
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$MS_KEYSTORE" | base64 --decode > "$keyfile"
+          signer="$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -x "$signer"
+          mkdir -p signed-apk
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            "$signer" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias mslivepro --ks-pass env:MS_PASSWORD --key-pass env:MS_PASSWORD --out "signed-apk/$(basename "$apk")" "$apk"
+            "$signer" verify --verbose --print-certs "signed-apk/$(basename "$apk")"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: MS-LIVE-PRO-V2
-          path: app/build/outputs/apk/debug/*.apk
+          path: signed-apk/*.apk
