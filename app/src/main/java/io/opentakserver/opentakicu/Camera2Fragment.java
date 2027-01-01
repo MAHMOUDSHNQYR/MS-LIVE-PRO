@@ -360,7 +360,7 @@ public class Camera2Fragment extends Fragment
             tvTakServer.setTextColor(Color.YELLOW);
         }
 
-        tvStreamPath.setText(pref.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT));
+        tvStreamPath.setText("••••••••");
         tvBitrate.setText(pref.getString(Preferences.VIDEO_BITRATE, Preferences.VIDEO_BITRATE_DEFAULT) + "kb/s");
 
         if (pref.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT)) {
@@ -565,7 +565,7 @@ public class Camera2Fragment extends Fragment
 
     private void unlockScreenOrientation() {
         Log.d(LOGTAG, "unlockScreenOrientation");
-        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
     }
 
     Runnable setZoomSliderVisibility = new Runnable() {
