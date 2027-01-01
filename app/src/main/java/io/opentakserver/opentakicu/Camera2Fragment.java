@@ -463,8 +463,14 @@ public class Camera2Fragment extends Fragment
     }
 
     private TextView msRecordingTimer;
+    private android.widget.TextView msPauseButton;
     private final Runnable msTimerTick = new Runnable() {
         @Override public void run() {
+            if (msPauseButton != null) {
+                boolean active = camera_service != null && camera_service.getStream() != null && camera_service.getStream().isRecording();
+                msPauseButton.setVisibility(active ? View.VISIBLE : View.GONE);
+                if (active) msPauseButton.setText(camera_service.isMsRecordingPaused() ? "▶" : "Ⅱ");
+            }
             if (msRecordingTimer != null) {
                 boolean recording = camera_service != null && camera_service.getStream() != null
                         && camera_service.getStream().isRecording();
@@ -531,6 +537,30 @@ public class Camera2Fragment extends Fragment
 
         bStartStop = activity.findViewById(R.id.b_start_stop);
         bStartStop.setOnClickListener(this);
+        if (bStartStop.getParent() instanceof android.widget.GridLayout) {
+            android.widget.GridLayout grid = (android.widget.GridLayout) bStartStop.getParent();
+            if (msPauseButton != null && msPauseButton.getParent() instanceof ViewGroup)
+                ((ViewGroup) msPauseButton.getParent()).removeView(msPauseButton);
+            msPauseButton = new TextView(activity);
+            msPauseButton.setText("Ⅱ");
+            msPauseButton.setTextColor(0xffD4AF37);
+            msPauseButton.setTextSize(22);
+            msPauseButton.setGravity(android.view.Gravity.CENTER);
+            msPauseButton.setContentDescription("Pause / Resume recording");
+            android.graphics.drawable.GradientDrawable pauseBg = new android.graphics.drawable.GradientDrawable();
+            pauseBg.setColor(0xff071426);
+            pauseBg.setCornerRadius(100);
+            msPauseButton.setBackground(pauseBg);
+            int size = Math.round(40 * getResources().getDisplayMetrics().density);
+            android.widget.GridLayout.LayoutParams pauseLp = new android.widget.GridLayout.LayoutParams();
+            pauseLp.width = size;
+            pauseLp.height = size;
+            msPauseButton.setVisibility(View.GONE);
+            msPauseButton.setOnClickListener(v -> {
+                if (camera_service != null) camera_service.toggleMsRecordingPause();
+            });
+            grid.addView(msPauseButton, grid.indexOfChild(bStartStop) + 1, pauseLp);
+        }
         switchCameraButton = activity.findViewById(R.id.switch_camera);
         switchCameraButton.setOnClickListener(this);
         whiteOverlay = activity.findViewById(R.id.white_color_overlay);
