@@ -68,6 +68,19 @@ android {
     }
 }
 
+// Experimental SDK 36 compatibility pins.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "androidx.lifecycle" && requested.version == "2.11.0") {
+            useVersion("2.10.0")
+            because("Test compatibility with Android SDK 36")
+        }
+        if (requested.group == "com.squareup.okhttp3" && requested.version == "5.5.1") {
+            useVersion("5.3.2")
+        }
+    }
+}
+
 dependencies {
 
     implementation("androidx.appcompat:appcompat:1.8.0")
@@ -87,7 +100,7 @@ dependencies {
     implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-xml:2.23.0")
     implementation("com.fasterxml.woodstox:woodstox-core:7.3.0")
     implementation("javax.xml.stream:stax-api:1.0-2")
-    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.sealwu:kscript-tools:1.0.22")
     implementation("com.google.firebase:firebase-analytics:24.0.0")
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
