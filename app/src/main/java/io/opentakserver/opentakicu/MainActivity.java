@@ -114,14 +114,11 @@ public class MainActivity extends AppCompatActivity {
     private void permissions() {
         PERMISSIONS.add(android.Manifest.permission.RECORD_AUDIO);
         PERMISSIONS.add(android.Manifest.permission.CAMERA);
-        PERMISSIONS.add(android.Manifest.permission.ACCESS_FINE_LOCATION);
+
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
             PERMISSIONS.add(android.Manifest.permission.WRITE_EXTERNAL_STORAGE);
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            PERMISSIONS.add(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION);
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             PERMISSIONS.add(Manifest.permission.POST_NOTIFICATIONS);
         }
