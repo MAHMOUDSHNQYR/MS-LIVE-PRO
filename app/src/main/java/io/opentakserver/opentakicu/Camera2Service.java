@@ -53,9 +53,6 @@ import android.hardware.camera2.CameraManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
-import android.media.MediaCodec;
-import android.media.MediaCodecInfo;
-import android.media.MediaFormat;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
@@ -101,6 +98,8 @@ import com.pedro.library.rtsp.RtspStream;
 import com.pedro.library.srt.SrtStream;
 import com.pedro.library.udp.UdpStream;
 import com.pedro.library.util.AndroidMuxerRecordController;
+import com.pedro.library.base.recording.RecordController;
+import android.os.SystemClock;
 import com.pedro.library.util.BitrateAdapter;
 import com.pedro.library.util.streamclient.RtmpStreamClient;
 import com.pedro.library.util.streamclient.RtspStreamClient;
@@ -223,28 +222,33 @@ public class Camera2Service extends Service implements ConnectChecker,
     // Set when a setting changes while streaming or recording; applied once both have stopped
     private boolean settingsChangePending = false;
 
-    private File folder;
-    private String currentDateAndTime;
-    private volatile long recordingStartedAt;
-    private volatile long recordingPausedAt;
-    private volatile long recordingPausedTotal;
-    public boolean isMsRecordingPaused() { return recordingPausedAt != 0 && getStream().isRecording(); }
-    public synchronized void toggleMsRecordingPause() {
+    private File recordingFile;
+    private boolean videoOnlyMp4;
+    private volatile MsTicker ticker;
+    private volatile RecordingClock clock = new RecordingClock();
+
+    public boolean isMsRecordingPaused() { return clock.paused(); }
+    public boolean canPause() { return clock.running() || clock.paused(); }
+
+    public void toggleMsRecordingPause() {
         if (!getStream().isRecording()) return;
-        long now = android.os.SystemClock.elapsedRealtime();
-        if (recordingPausedAt == 0) {
+        if (clock.running()) {
             getStream().pauseRecord();
-            recordingPausedAt = now;
-        } else {
+        } else if (clock.paused()) {
             getStream().resumeRecord();
-            recordingPausedTotal += now - recordingPausedAt;
-            recordingPausedAt = 0;
+            getStream().requestKeyframe();
         }
     }
+
     public long getRecordingElapsedMs() {
-        long start = recordingStartedAt;
-        return start == 0 || !getStream().isRecording() ? 0 : Math.max(0, (recordingPausedAt == 0 ? android.os.SystemClock.elapsedRealtime() : recordingPausedAt) - start - recordingPausedTotal);
+        return clock.elapsed(SystemClock.elapsedRealtime());
     }
+
+    private synchronized void closeTicker() {
+        if (ticker != null) ticker.close();
+        ticker = null;
+    }
+
     public static MutableLiveData<Camera2Service> observer = new MutableLiveData<>();
 
     private LocationListener _locListener;
@@ -288,7 +292,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         preferences.registerOnSharedPreferenceChangeListener(this);
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
 
-        folder = PathUtils.getRecordPath();
+
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             mediaProjectionManager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -444,7 +448,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                 .setContentText(content);
 
         // Show start/stop stream button in notification
-        if (getStream().isStreaming()) {
+        if (getStream().isStreaming() || getStream().isRecording()) {
             notificationBuilder.addAction(stopStreamAction());
         } else {
             notificationBuilder.addAction(startStreamAction());
@@ -474,7 +478,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         this.openGlView = openGlView;
         // For screen source, never show screen capture in the local preview while streaming,
         // to avoid a recursive feedback loop. Preview is only used as a camera fallback.
-        if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN) && getStream().isStreaming()) {
+        if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN) && (getStream().isStreaming() || getStream().isRecording())) {
             Log.d(LOGTAG, "Skipping local preview: streaming screen");
             return;
         }
@@ -729,6 +733,7 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     @Override
     public void onDestroy() {
+        closeTicker();
         observer.postValue(null);
         unregisterReceiver(receiver);
         preferences.unregisterOnSharedPreferenceChangeListener(this);
@@ -917,10 +922,13 @@ public class Camera2Service extends Service implements ConnectChecker,
             getStream().setVideoCodec(VideoCodec.H264);
         }
 
-        if (Objects.equals(audio_codec, AudioCodec.G711.name()) && !protocol.equals("srt") && !protocol.equals("udp")) {
+        videoOnlyMp4 = false;
+        if (stream && enable_audio && Objects.equals(audio_codec, AudioCodec.G711.name()) && !protocol.equals("srt") && !protocol.equals("udp")) {
+            videoOnlyMp4 = true;
             getStream().setAudioCodec(AudioCodec.G711);
             Log.d(LOGTAG, "Set audio codec to G711");
-        } else if (audio_codec.equals(AudioCodec.OPUS.name()) && !protocol.startsWith("rtmp")) {
+        } else if (stream && enable_audio && audio_codec.equals(AudioCodec.OPUS.name()) && !protocol.startsWith("rtmp")) {
+            videoOnlyMp4 = true;
             getStream().setAudioCodec(AudioCodec.OPUS);
             Log.d(LOGTAG, "Set audio codec to OPUS");
         } else {
@@ -944,7 +952,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         } else if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
             // Only use ScreenSource while actually starting/doing a stream. During idle settings
             // changes, keep camera fallback preview to avoid stale MediaProjection issues.
-            boolean useScreenSourceNow = getStream().isStreaming() || preparingStreamStart;
+            boolean useScreenSourceNow = getStream().isStreaming() || getStream().isRecording() || preparingStreamStart;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
                     && mediaProjection != null
                     && useScreenSourceNow) {
@@ -1232,80 +1240,55 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     private void startRecording() {
         Log.d(LOGTAG, "Start recording");
-        if (record) {
-            try {
-                if (!folder.exists()) {
-                    folder.mkdir();
-                }
-
-                if (enable_audio && !audio_codec.equals(AudioCodec.AAC.name())) {
-                    Log.d(LOGTAG, "Trying to record but audio codec is " + audio_codec);
-                    // Recordings only support AAC audio and will fail if any other codec is used.
-                    // This attempts to create a new recording controller using AAC.
-                    // It allows the video to record, but not audio, which is better than no video or audio.
-                    // TODO: Figure out if multiple audio encoders can be used at the same time
-                    AndroidMuxerRecordController androidMuxerRecordController = new AndroidMuxerRecordController();
-                    androidMuxerRecordController.setAudioCodec(AudioCodec.AAC);
-
-                    MediaFormat audioFormat = MediaFormat.createAudioFormat("audio/aac", samplerate, (stereo) ? 2 : 1);
-                    audioFormat.setInteger(MediaFormat.KEY_BIT_RATE, audio_bitrate * 1000);
-                    audioFormat.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0);
-                    audioFormat.setInteger(MediaFormat.KEY_AAC_PROFILE,
-                            MediaCodecInfo.CodecProfileLevel.AACObjectLC);
-
-                    MediaCodec mediaCodec = MediaCodec.createEncoderByType("audio/mp4a-latm");
-                    mediaCodec.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
-                    androidMuxerRecordController.setAudioFormat(audioFormat);
-                    getStream().setRecordController(androidMuxerRecordController);
-                }
-
-                SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault());
-                currentDateAndTime = sdf.format(new Date());
-                if (!getStream().isStreaming()) {
-                    if (prepareEncoders()) {
-                        getStream().startRecord(folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"), new RecordingListener());
-                    recordingPausedAt = 0;
-                    recordingPausedTotal = 0;
-                    recordingStartedAt = android.os.SystemClock.elapsedRealtime();
-                        Toast.makeText(this, "Recording... ", Toast.LENGTH_SHORT).show();
-                    } else {
-                        showNotification(getString(R.string.error_preparing_stream), false);
-                    }
-                } else {
-                    getStream().startRecord(folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"), new RecordingListener());
-                    recordingPausedAt = 0;
-                    recordingPausedTotal = 0;
-                    recordingStartedAt = android.os.SystemClock.elapsedRealtime();
-                    Log.d(LOGTAG, "Recording!");
-                    Toast.makeText(this, "Recording... ", Toast.LENGTH_SHORT).show();
-                }
-            } catch (IOException e) {
-                Log.e(LOGTAG, "Failed to start recording", e);;
-                getStream().stopRecord();
-            recordingStartedAt = 0;
-            recordingPausedAt = 0;
-            recordingPausedTotal = 0;
-                PathUtils.updateGallery(this, folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"));
-                Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
+        if (!record) return;
+        try {
+            // Android 10 requires MediaStore for shared storage. RootEncoder takes a path.
+            File folder = Build.VERSION.SDK_INT == 29 ? PathUtils.getRecordPath(this) : PathUtils.getRecordPath();
+            if (folder == null || (!folder.isDirectory() && !folder.mkdirs())) {
+                throw new IOException("DCIM/MS LIVE PRO unavailable");
             }
-        } else {
-            Log.d(LOGTAG, "recording disabled");
+            String name = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
+            recordingFile = new File(folder, name + ".mp4");
+            RecordingClock session = new RecordingClock();
+            clock = session;
+            RecordController.RecordTracks tracks = videoOnlyMp4 ? RecordController.RecordTracks.VIDEO : null;
+            getStream().startRecord(recordingFile.getAbsolutePath(), tracks, new RecordingListener() {
+                @Override public void onStatusChange(RecordController.Status status) {
+                    super.onStatusChange(status);
+                    long now = SystemClock.elapsedRealtime();
+                    if (status == RecordController.Status.RECORDING) session.recording(now);
+                    if (status == RecordController.Status.PAUSED) session.pause(now);
+                    if (status == RecordController.Status.RESUMED) session.resuming();
+                }
+            });
+            if (!stream) showNotification("MS LIVE PRO • REC", true);
+        } catch (Exception e) {
+            Log.e(LOGTAG, "Failed to start recording", e);
+            if (getStream().isRecording()) getStream().stopRecord();
+            if (!getStream().isStreaming()) closeTicker();
+            Toast.makeText(this, "تعذر بدء التسجيل", Toast.LENGTH_LONG).show();
         }
     }
 
     private void stopRecording() {
-        Log.d(LOGTAG, "Stop recording");
         if (getStream().isRecording()) {
             getStream().stopRecord();
-            recordingStartedAt = 0;
-            recordingPausedAt = 0;
-            recordingPausedTotal = 0;
-            PathUtils.updateGallery(this, folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"));
-            Toast.makeText(this,
-                    "file ".concat(currentDateAndTime).concat(".mp4 saved in ").concat(folder.getAbsolutePath()),
-                    Toast.LENGTH_SHORT).show();
+            File completed = recordingFile;
+            recordingFile = null;
+            if (completed != null && completed.length() > 0) {
+                if (Build.VERSION.SDK_INT == 29) {
+                    executor.execute(() -> PathUtils.publishVideo(this, completed));
+                } else {
+                    PathUtils.updateGallery(this, completed.getAbsolutePath());
+                }
+            }
         }
         applyPendingSettings();
+    }
+
+    private boolean hasLocationPermission() {
+        return ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
     }
 
     public void startStream() {
@@ -1351,23 +1334,9 @@ public class Camera2Service extends Service implements ConnectChecker,
                     if (username != null && !username.isEmpty())
                         url += ":" + username + ":" + password;
                 }
-                // UDP Multicast
-                else {
+                // CoT is optional even for UDP. Never gate the video on location.
+                else if (stream && send_cot && hasLocationPermission()) {
                     try {
-                        if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-                                ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                            //This will probably never show since the OnBoardingActivity forces users to grant permission before using the app
-                            Toast.makeText(getApplicationContext(), R.string.no_location_permissions, Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        if (Build.VERSION.SDK_INT >= 31)
-                            _locManager.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 5000, 0, _locListener);
-                        else
-                            _locManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 0, _locListener);
-                        Log.d(LOGTAG,  "Requesting Location updates");
-                        sensorManager.registerListener(this, magnetometer, SensorManager.SENSOR_DELAY_GAME);
-                        sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
-
                         multicastClient = new MulticastClient(getApplicationContext());
 
                         event event = new event();
@@ -1422,10 +1391,22 @@ public class Camera2Service extends Service implements ConnectChecker,
                         camera2Source.enableAutoFocus();
                 }
 
+                if (record && videoOnlyMp4) {
+                    // Install before the first format callbacks. setRecordController copies
+                    // the network codec, so reset the MP4 codec hint afterwards.
+                    AndroidMuxerRecordController muxer = new AndroidMuxerRecordController();
+                    getStream().setRecordController(muxer);
+                    muxer.setAudioCodec(AudioCodec.AAC);
+                }
+                String tickerText = preferences.getString(MsTicker.KEY, "").trim().replaceAll("[\\r\\n]+", " ");
+                if ((stream || record) && !tickerText.isEmpty()) {
+                    ticker = new MsTicker(getStream().getGlInterface(), tickerText);
+                }
                 if (stream) {
                     try {
                         getStream().startStream(url);
                     } catch (SecurityException e) {
+                        closeTicker();
                         Log.e(LOGTAG, "Failed to start stream, MediaProjection is no longer valid", e);
                         if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
                             mediaProjection = null;
@@ -1434,10 +1415,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                         return;
                     }
                     Log.d(LOGTAG, "Started stream to ".concat(StreamUrlUtils.redactUrl(url)));
-                    boolean hasLocation = ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                            ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-
-                    if (send_cot && hasLocation) {
+                    if (send_cot && hasLocationPermission()) {
                         _locManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 0, _locListener);
                         postVideoStream();
                         if (!protocol.equals("udp")) {
@@ -1469,6 +1447,7 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     public void stopStream(String error, String broadcastIntent) {
         Log.d(LOGTAG, "stopStream " + error);
+        closeTicker();
         // Stop projection first while source callbacks/threads are still alive, to reduce
         // dead-thread callback warnings when MediaProjection dispatches onStop.
         if (mediaProjection != null) {

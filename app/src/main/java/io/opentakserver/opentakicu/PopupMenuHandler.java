@@ -60,7 +60,6 @@ import com.pedro.encoder.input.gl.render.filters.SwirlFilterRender;
 import com.pedro.encoder.input.gl.render.filters.TemperatureFilterRender;
 import com.pedro.encoder.input.gl.render.filters.ZebraFilterRender;
 import com.pedro.encoder.input.gl.render.filters.object.TextObjectFilterRender;
-import com.pedro.encoder.utils.gl.TranslateTo;
 
 import java.text.DateFormat;
 import java.text.SimpleDateFormat;
@@ -422,6 +421,10 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
         handler.removeCallbacks(clock);
     }
 
+    private float overlayBottom() {
+        return pref.getString(MsTicker.KEY, "").trim().isEmpty() ? 100f : 100f - MsTicker.HEIGHT_PERCENT;
+    }
+
     public void toggleText() {
         if (camera2Service.getStream().getGlInterface().filtersCount() == 0) {
             camera2Service.getStream().getGlInterface().setFilter(currentFilter);
@@ -438,18 +441,18 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
             camera2Service.getStream().getGlInterface().addFilter(pathText);
             pathText.setText(pathName, 20f, Color.WHITE, Color.BLACK);
             pathText.setScale(Math.round(pathName.length() * getAspectRatio()), getVerticalScale());
-            pathText.setPosition(0, 100 - (getVerticalScale() * 3));
+            pathText.setPosition(0, overlayBottom() - (getVerticalScale() * 3));
 
             camera2Service.getStream().getGlInterface().addFilter(locationText);
             locationText.setText("0, 0", 20f, Color.WHITE, Color.BLACK);
             locationText.setScale(4f, getVerticalScale());
-            locationText.setPosition(0, 100 - (getVerticalScale() * 2));
+            locationText.setPosition(0, overlayBottom() - (getVerticalScale() * 2));
 
             camera2Service.getStream().getGlInterface().addFilter(timestamp);
             String text = getTime();
             timestamp.setText(text, 20f, Color.WHITE, Color.BLACK);
             timestamp.setScale(Math.round(text.length() * getAspectRatio()),getVerticalScale());
-            timestamp.setPosition(TranslateTo.BOTTOM_LEFT);
+            timestamp.setPosition(0, overlayBottom() - getVerticalScale());
 
             clock.run();
         } else {
@@ -523,6 +526,6 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
         String text = location.getLatitude() + ", " + location.getLongitude() + ", " + location.getBearing() + "°";
         locationText.setText(text, 20f, Color.WHITE, Color.BLACK);
         locationText.setScale(Math.round(text.length() * getAspectRatio()), getVerticalScale());
-        locationText.setPosition(0, 100 - (getVerticalScale() * 2));
+        locationText.setPosition(0, overlayBottom() - (getVerticalScale() * 2));
     }
 }

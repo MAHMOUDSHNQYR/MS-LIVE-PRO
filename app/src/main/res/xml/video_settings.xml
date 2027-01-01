@@ -43,6 +43,11 @@
             android:defaultValue="false"
             android:key="record"
             android:title="@string/record_video" />
+        <EditTextPreference
+            android:key="ms_ticker"
+            android:title="نص الشريط الإعلاني"
+            android:dialogMessage="يظهر في البث والتسجيل. اتركه فارغًا لإخفائه."
+            app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
     <PreferenceCategory android:title="USB Camera Settings">
         <EditTextPreference

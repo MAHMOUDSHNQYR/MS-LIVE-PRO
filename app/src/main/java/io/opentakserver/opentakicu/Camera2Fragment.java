@@ -43,7 +43,6 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
-import com.google.android.material.slider.Slider;
 import com.google.firebase.BuildConfig;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.pedro.common.ConnectChecker;
@@ -81,7 +80,7 @@ public class Camera2Fragment extends Fragment
     private View screenCaptureOverlay;
     private FloatingActionButton videoSourceButton;
     private FloatingActionButton switchCameraButton;
-    private Slider zoomSlider;
+    private ZoomDial zoomSlider;
 
     private boolean service_bound = false;
     private boolean awaitingScreenCapturePermission = false;
@@ -333,14 +332,9 @@ public class Camera2Fragment extends Fragment
         if (camera_service != null && camera_service.getStream().getVideoSource() instanceof Camera2Source) {
             Camera2Source camera2Source = (Camera2Source) camera_service.getStream().getVideoSource();
             Range<Float> zoomRange = camera2Source.getZoomRange();
-            zoomSlider.setValueFrom(zoomRange.getLower());
-            zoomSlider.setValueTo(zoomRange.getUpper());
-            zoomSlider.setValue(zoomRange.getLower());
-            Log.d(LOGTAG, "Set zoomSlider range to " + zoomRange.getLower() + " - " + zoomRange.getUpper());
+            zoomSlider.range(zoomRange.getLower(), zoomRange.getUpper(), camera_service.getZoom());
         } else {
-            zoomSlider.setValueFrom(0);
-            zoomSlider.setValueTo(1);
-            Log.d(LOGTAG, "set zoom range to 0 - 1");
+            zoomSlider.range(1, 1, 1);
         }
     }
 
@@ -422,7 +416,7 @@ public class Camera2Fragment extends Fragment
         String videoSource = pref.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT);
         boolean isScreenStreaming = Preferences.VIDEO_SOURCE_SCREEN.equals(videoSource)
                 && camera_service != null && camera_service.hasScreenCapture()
-                && camera_service.getStream().isStreaming();
+                && (camera_service.getStream().isStreaming() || camera_service.getStream().isRecording());
 
         if (isScreenStreaming) {
             setPreviewSurfaceSecure(true);
@@ -466,52 +460,30 @@ public class Camera2Fragment extends Fragment
     private android.widget.TextView msPauseButton;
     private final Runnable msTimerTick = new Runnable() {
         @Override public void run() {
-            if (msPauseButton != null) {
-                boolean active = camera_service != null && camera_service.getStream() != null && camera_service.getStream().isRecording();
-                msPauseButton.setVisibility(active ? View.VISIBLE : View.GONE);
-                if (active) msPauseButton.setText(camera_service.isMsRecordingPaused() ? "▶" : "Ⅱ");
-            }
-            if (msRecordingTimer != null) {
-                boolean recording = camera_service != null && camera_service.getStream() != null
-                        && camera_service.getStream().isRecording();
-                msRecordingTimer.setVisibility(recording ? View.VISIBLE : View.GONE);
-                if (recording) {
-                    long sec = camera_service.getRecordingElapsedMs() / 1000;
-                    msRecordingTimer.setText(String.format(java.util.Locale.US,
-                            "● REC  %02d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60));
-                }
+            boolean active = camera_service != null && camera_service.getStream().isRecording();
+            msPauseButton.setVisibility(active ? View.VISIBLE : View.GONE);
+            msRecordingTimer.setVisibility(active ? View.VISIBLE : View.GONE);
+            if (active) {
+                boolean paused = camera_service.isMsRecordingPaused();
+                msPauseButton.setEnabled(camera_service.canPause());
+                msPauseButton.setText(paused ? "▶" : "Ⅱ");
+                msPauseButton.setContentDescription(paused ? "استئناف التسجيل" : "إيقاف التسجيل مؤقتًا");
+                long sec = camera_service.getRecordingElapsedMs() / 1000;
+                msRecordingTimer.setTextColor(paused ? 0xfff4d477 : Color.WHITE);
+                msRecordingTimer.setText(String.format(java.util.Locale.US,
+                        paused ? "Ⅱ %02d:%02d:%02d" : "● %02d:%02d:%02d",
+                        sec / 3600, (sec / 60) % 60, sec % 60));
             }
             handler.postDelayed(this, 250);
         }
     };
 
-    private void bindMsTimer() {
-        androidx.constraintlayout.widget.ConstraintLayout root = activity.findViewById(R.id.activity_custom);
-        if (root == null) return;
-        if (msRecordingTimer != null && msRecordingTimer.getParent() instanceof ViewGroup)
-            ((ViewGroup) msRecordingTimer.getParent()).removeView(msRecordingTimer);
-        msRecordingTimer = new TextView(activity);
-        msRecordingTimer.setTextColor(Color.WHITE);
-        msRecordingTimer.setTextSize(16);
-        msRecordingTimer.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
-        msRecordingTimer.setPadding(16, 8, 16, 8);
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xff071426);
-        bg.setStroke(2, 0xffD4AF37);
-        bg.setCornerRadius(12);
-        msRecordingTimer.setBackground(bg);
-        msRecordingTimer.setElevation(10);
-        msRecordingTimer.setVisibility(View.GONE);
-        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
-                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(-2, -2);
-        lp.leftToLeft = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.bottomToBottom = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
-        lp.setMargins(12, 0, 0, 12);
-        root.addView(msRecordingTimer, lp);
-    }
-
     private void getViews() {
-        bindMsTimer();
+        msRecordingTimer = activity.findViewById(R.id.ms_timer);
+        msPauseButton = activity.findViewById(R.id.ms_pause);
+        msPauseButton.setOnClickListener(v -> {
+            if (camera_service != null) camera_service.toggleMsRecordingPause();
+        });
         pictureButton = requireActivity().findViewById(R.id.pictureButton);
         pictureButton.setOnClickListener(this);
 
@@ -529,38 +501,17 @@ public class Camera2Fragment extends Fragment
         videoSourceButton.setOnClickListener(this);
 
         zoomSlider = activity.findViewById(R.id.zoom_slider);
-        zoomSlider.setOnTouchListener(this);
-        handler.postDelayed(setZoomSliderVisibility, 3000);
+        zoomSlider.setListener(value -> {
+            if (camera_service != null && camera_service.getStream().getVideoSource() instanceof Camera2Source) {
+                ((Camera2Source) camera_service.getStream().getVideoSource()).setZoom(value);
+            }
+        });
         setZoomRange();
 
         setStatusState();
 
         bStartStop = activity.findViewById(R.id.b_start_stop);
         bStartStop.setOnClickListener(this);
-        if (bStartStop.getParent() instanceof android.widget.GridLayout) {
-            android.widget.GridLayout grid = (android.widget.GridLayout) bStartStop.getParent();
-            if (msPauseButton != null && msPauseButton.getParent() instanceof ViewGroup)
-                ((ViewGroup) msPauseButton.getParent()).removeView(msPauseButton);
-            msPauseButton = new TextView(activity);
-            msPauseButton.setText("Ⅱ");
-            msPauseButton.setTextColor(0xffD4AF37);
-            msPauseButton.setTextSize(22);
-            msPauseButton.setGravity(android.view.Gravity.CENTER);
-            msPauseButton.setContentDescription("Pause / Resume recording");
-            android.graphics.drawable.GradientDrawable pauseBg = new android.graphics.drawable.GradientDrawable();
-            pauseBg.setColor(0xff071426);
-            pauseBg.setCornerRadius(100);
-            msPauseButton.setBackground(pauseBg);
-            int size = Math.round(40 * getResources().getDisplayMetrics().density);
-            android.widget.GridLayout.LayoutParams pauseLp = new android.widget.GridLayout.LayoutParams();
-            pauseLp.width = size;
-            pauseLp.height = size;
-            msPauseButton.setVisibility(View.GONE);
-            msPauseButton.setOnClickListener(v -> {
-                if (camera_service != null) camera_service.toggleMsRecordingPause();
-            });
-            grid.addView(msPauseButton, grid.indexOfChild(bStartStop) + 1, pauseLp);
-        }
         switchCameraButton = activity.findViewById(R.id.switch_camera);
         switchCameraButton.setOnClickListener(this);
         whiteOverlay = activity.findViewById(R.id.white_color_overlay);
@@ -602,6 +553,7 @@ public class Camera2Fragment extends Fragment
             tvTakServer.setText(R.string.no);
             tvTakServer.setTextColor(Color.RED);
             camera_service.startStream();
+            setZoomRange();
             if (Preferences.VIDEO_SOURCE_SCREEN.equals(videoSource) && camera_service.hasScreenCapture()) {
                 setPreviewSurfaceSecure(true);
                 if (openGlView != null) {
@@ -644,13 +596,6 @@ public class Camera2Fragment extends Fragment
         Log.d(LOGTAG, "unlockScreenOrientation");
         activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
     }
-
-    Runnable setZoomSliderVisibility = new Runnable() {
-        @Override
-        public void run() {
-            zoomSlider.animate().alpha(0f);
-        }
-    };
 
     @Override
     public void onClick(View v) {
@@ -763,32 +708,10 @@ public class Camera2Fragment extends Fragment
     public boolean onTouch(View view, MotionEvent motionEvent) {
         int action = motionEvent.getAction();
 
-        // Show the zoom slider when the screen is touched
-        if (action == MotionEvent.ACTION_DOWN) {
-            zoomSlider.animate().alpha(1f);
-            handler.removeCallbacks(setZoomSliderVisibility);
-        }
-
-        // Hide the zoom slider three seconds after user stops touching the screen
-        if (action == MotionEvent.ACTION_UP) {
-            handler.postDelayed(setZoomSliderVisibility, 3000);
-        }
-
-        if (view == zoomSlider && camera_service != null) {
-            if (camera_service.getStream().getVideoSource() instanceof Camera2Source) {
-                Camera2Source camera2Source = (Camera2Source) camera_service.getStream().getVideoSource();
-                camera2Source.setZoom(zoomSlider.getValue());
-                return false;
-            }
-        }
         if (motionEvent.getPointerCount() > 1) {
             if (action == MotionEvent.ACTION_MOVE && camera_service != null) {
                 camera_service.setZoom(motionEvent);
-                float zoom = camera_service.getZoom();
-                if (zoom >= zoomSlider.getValueFrom() && zoom <= zoomSlider.getValueTo())
-                    zoomSlider.setValue(camera_service.getZoom());
-                else
-                    zoomSlider.setValue(zoomSlider.getValueFrom());
+                zoomSlider.setValue(camera_service.getZoom());
             }
         } else if (action == MotionEvent.ACTION_DOWN && camera_service != null) {
             camera_service.tapToFocus(motionEvent);
@@ -807,6 +730,7 @@ public class Camera2Fragment extends Fragment
         if (camera_service != null && openGlView.getHolder().getSurface().isValid()) {
             Log.i(LOGTAG, "surfacechanged starting preview");
             camera_service.startPreview(openGlView);
+            setZoomRange();
         }
     }
 
@@ -833,8 +757,11 @@ public class Camera2Fragment extends Fragment
         getViews();
 
         camera_service.stopPreview();
-        camera_service.prepareEncoders();
+        if (!camera_service.getStream().isStreaming() && !camera_service.getStream().isRecording()) {
+            camera_service.prepareEncoders();
+        }
         camera_service.startPreview(openGlView);
+        setZoomRange();
 
         //When the screen rotates, the timestamp text will disappear but the clock runnable will still run.
         //This stops the clock if it's running and shows the text again if it's enabled.

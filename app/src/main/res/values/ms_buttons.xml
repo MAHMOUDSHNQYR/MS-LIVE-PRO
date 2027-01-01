@@ -1,0 +1,13 @@
+<resources>
+    <style name="MsCameraButton" parent="Widget.MaterialComponents.FloatingActionButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:layout_margin">4dp</item>
+        <item name="fabCustomSize">48dp</item>
+        <item name="useCompatPadding">false</item>
+        <item name="tint">#F4D477</item>
+        <item name="backgroundTint">#192F4B</item>
+        <item name="rippleColor">#66F4D477</item>
+        <item name="elevation">0dp</item>
+    </style>
+</resources>
