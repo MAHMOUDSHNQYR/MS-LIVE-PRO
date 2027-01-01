@@ -1411,14 +1411,10 @@ public class Camera2Service extends Service implements ConnectChecker,
                         return;
                     }
                     Log.d(LOGTAG, "Started stream to ".concat(StreamUrlUtils.redactUrl(url)));
-                    if (ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-                            ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                        //This will probably never show since the OnBoardingActivity forces users to grant permission before using the app
-                        Toast.makeText(getApplicationContext(), R.string.no_location_permissions, Toast.LENGTH_LONG).show();
-                        return;
-                    }
+                    boolean hasLocation = ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                            ActivityCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
 
-                    if (send_cot) {
+                    if (send_cot && hasLocation) {
                         _locManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 0, _locListener);
                         postVideoStream();
                         if (!protocol.equals("udp")) {
