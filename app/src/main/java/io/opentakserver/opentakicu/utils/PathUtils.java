@@ -17,8 +17,7 @@
 package io.opentakserver.opentakicu.utils;
 
 import android.content.Context;
-import android.content.Intent;
-import android.net.Uri;
+import android.media.MediaScannerConnection;
 import android.os.Environment;
 
 import java.io.File;
@@ -32,8 +31,8 @@ import java.io.File;
 public class PathUtils {
 
   public static File getRecordPath() {
-    File storageDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES);
-    return new File(storageDir.getAbsolutePath().concat("/OpenTAKICU"));
+    File storageDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM);
+    return new File(storageDir.getAbsolutePath().concat("/MS LIVE PRO"));
   }
 
   public static File getRecordPath(Context context) {
@@ -41,6 +40,6 @@ public class PathUtils {
   }
 
   public static void updateGallery(Context context, String path) {
-    context.sendBroadcast(new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE, Uri.fromFile(new File(path))));
+    MediaScannerConnection.scanFile(context, new String[]{path}, null, null);
   }
 }
