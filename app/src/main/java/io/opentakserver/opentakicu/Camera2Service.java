@@ -225,6 +225,11 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     private File folder;
     private String currentDateAndTime;
+    private volatile long recordingStartedAt;
+    public long getRecordingElapsedMs() {
+        long start = recordingStartedAt;
+        return start == 0 || !getStream().isRecording() ? 0 : android.os.SystemClock.elapsedRealtime() - start;
+    }
     public static MutableLiveData<Camera2Service> observer = new MutableLiveData<>();
 
     private LocationListener _locListener;
@@ -1244,18 +1249,21 @@ public class Camera2Service extends Service implements ConnectChecker,
                 if (!getStream().isStreaming()) {
                     if (prepareEncoders()) {
                         getStream().startRecord(folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"), new RecordingListener());
+                    recordingStartedAt = android.os.SystemClock.elapsedRealtime();
                         Toast.makeText(this, "Recording... ", Toast.LENGTH_SHORT).show();
                     } else {
                         showNotification(getString(R.string.error_preparing_stream), false);
                     }
                 } else {
                     getStream().startRecord(folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"), new RecordingListener());
+                    recordingStartedAt = android.os.SystemClock.elapsedRealtime();
                     Log.d(LOGTAG, "Recording!");
                     Toast.makeText(this, "Recording... ", Toast.LENGTH_SHORT).show();
                 }
             } catch (IOException e) {
                 Log.e(LOGTAG, "Failed to start recording", e);;
                 getStream().stopRecord();
+            recordingStartedAt = 0;
                 PathUtils.updateGallery(this, folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"));
                 Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
             }
@@ -1268,6 +1276,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         Log.d(LOGTAG, "Stop recording");
         if (getStream().isRecording()) {
             getStream().stopRecord();
+            recordingStartedAt = 0;
             PathUtils.updateGallery(this, folder.getAbsolutePath().concat("/").concat(currentDateAndTime).concat(".mp4"));
             Toast.makeText(this,
                     "file ".concat(currentDateAndTime).concat(".mp4 saved in ").concat(folder.getAbsolutePath()),
