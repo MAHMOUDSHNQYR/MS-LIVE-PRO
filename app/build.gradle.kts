@@ -15,8 +15,6 @@ if (keystorePropertiesFile.isFile) {
 
 plugins {
     id("com.android.application")
-    id("com.google.gms.google-services")
-    id("com.google.firebase.crashlytics")
     id("io.github.reactivecircus.app-versioning") version "1.6.0"
 }
 
@@ -55,7 +53,8 @@ android {
         }
 
         getByName("debug") {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".debug.v2"
+            resValue("string", "app_name", "MS LIVE PRO V2 TEST")
             isDebuggable = true
         }
     }
