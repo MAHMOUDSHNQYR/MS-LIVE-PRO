@@ -9,7 +9,9 @@ val keystorePropertiesFile = file("../../keystore.properties")
 val keystoreProperties = Properties()
 
 // Load your keystore.properties file into the keystoreProperties object.
-keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+if (keystorePropertiesFile.isFile) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
 
 plugins {
     id("com.android.application")
@@ -37,7 +39,7 @@ android {
     }
 
     signingConfigs {
-        create("release") {
+        if (keystorePropertiesFile.isFile) create("release") {
             keyAlias = keystoreProperties["RELEASE_KEY_ALIAS"] as String
             keyPassword = keystoreProperties["RELEASE_KEY_PASSWORD"] as String
             storeFile = file("../android_cert.jks")
@@ -49,7 +51,7 @@ android {
         getByName("release") {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = signingConfigs.findByName("release")
         }
 
         getByName("debug") {
