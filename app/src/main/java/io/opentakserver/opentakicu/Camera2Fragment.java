@@ -375,6 +375,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onDestroy() {
         super.onDestroy();
+        handler.removeCallbacks(msTimerTick);
         Log.d(LOGTAG, "onDestroy");
         if (networkCallbackRegistered) {
             try {
@@ -394,6 +395,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onPause() {
         super.onPause();
+        handler.removeCallbacks(msTimerTick);
         Log.d(LOGTAG, "onPause");
         if (screenCaptureOverlay != null) {
             screenCaptureOverlay.setVisibility(View.GONE);
@@ -414,6 +416,8 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onResume() {
         super.onResume();
+        handler.removeCallbacks(msTimerTick);
+        handler.post(msTimerTick);
         Log.d(LOGTAG, "onResume");
         String videoSource = pref.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT);
         boolean isScreenStreaming = Preferences.VIDEO_SOURCE_SCREEN.equals(videoSource)
@@ -458,7 +462,50 @@ public class Camera2Fragment extends Fragment
         }
     }
 
+    private TextView msRecordingTimer;
+    private final Runnable msTimerTick = new Runnable() {
+        @Override public void run() {
+            if (msRecordingTimer != null) {
+                boolean recording = camera_service != null && camera_service.getStream() != null
+                        && camera_service.getStream().isRecording();
+                msRecordingTimer.setVisibility(recording ? View.VISIBLE : View.GONE);
+                if (recording) {
+                    long sec = camera_service.getRecordingElapsedMs() / 1000;
+                    msRecordingTimer.setText(String.format(java.util.Locale.US,
+                            "● REC  %02d:%02d:%02d", sec / 3600, (sec / 60) % 60, sec % 60));
+                }
+            }
+            handler.postDelayed(this, 250);
+        }
+    };
+
+    private void bindMsTimer() {
+        androidx.constraintlayout.widget.ConstraintLayout root = activity.findViewById(R.id.activity_custom);
+        if (root == null) return;
+        if (msRecordingTimer != null && msRecordingTimer.getParent() instanceof ViewGroup)
+            ((ViewGroup) msRecordingTimer.getParent()).removeView(msRecordingTimer);
+        msRecordingTimer = new TextView(activity);
+        msRecordingTimer.setTextColor(Color.WHITE);
+        msRecordingTimer.setTextSize(16);
+        msRecordingTimer.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        msRecordingTimer.setPadding(16, 8, 16, 8);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff071426);
+        bg.setStroke(2, 0xffD4AF37);
+        bg.setCornerRadius(12);
+        msRecordingTimer.setBackground(bg);
+        msRecordingTimer.setElevation(10);
+        msRecordingTimer.setVisibility(View.GONE);
+        androidx.constraintlayout.widget.ConstraintLayout.LayoutParams lp =
+                new androidx.constraintlayout.widget.ConstraintLayout.LayoutParams(-2, -2);
+        lp.leftToLeft = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.bottomToBottom = androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID;
+        lp.setMargins(12, 0, 0, 12);
+        root.addView(msRecordingTimer, lp);
+    }
+
     private void getViews() {
+        bindMsTimer();
         pictureButton = requireActivity().findViewById(R.id.pictureButton);
         pictureButton.setOnClickListener(this);
 
