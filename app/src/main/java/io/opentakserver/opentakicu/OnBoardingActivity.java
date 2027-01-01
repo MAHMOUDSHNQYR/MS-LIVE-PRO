@@ -236,7 +236,7 @@ public class OnBoardingActivity extends AppIntro {
 
 
         // Basic permissions slide
-        if (needsPermission(Manifest.permission.CAMERA) || needsPermission(Manifest.permission.RECORD_AUDIO) || needsPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+        if (needsPermission(Manifest.permission.CAMERA) || needsPermission(Manifest.permission.RECORD_AUDIO)) {
             addSlide(CustomLayout.createInstance(getString(R.string.permissions),
                     getText(R.string.permissions_slide_description),
                     R.mipmap.ic_launcher, true, PERMISSIONS_SLIDE));
@@ -255,16 +255,6 @@ public class OnBoardingActivity extends AppIntro {
             slide_number++;
         }
 
-        // For android 10 or later ask for background location for sending CoTs
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && needsPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) {
-            addSlide(CustomLayout.createInstance(getString(R.string.background_location_permission),
-                    getText(R.string.background_location_permissions_slide_description),
-                    R.mipmap.ic_launcher, true, BACKGROUND_LOCATION_SLIDE));
-
-            String[] background_location_permission = new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION};
-            askForPermissions(background_location_permission, slide_number, true);
-        }
-
         // Handle Deeplink imports if present
         handleIntentImport();
 
@@ -276,7 +266,7 @@ public class OnBoardingActivity extends AppIntro {
         ArrayList<String> permissions = new ArrayList<>();
         permissions.add(Manifest.permission.RECORD_AUDIO);
         permissions.add(Manifest.permission.CAMERA);
-        permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
+
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS);
