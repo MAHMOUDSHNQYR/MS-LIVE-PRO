@@ -22,12 +22,12 @@ plugins {
 
 android {
     namespace = "io.opentakserver.opentakicu"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.opentakserver.opentakicu"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
