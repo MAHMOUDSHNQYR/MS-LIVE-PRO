@@ -432,7 +432,13 @@ public class OnBoardingActivity extends AppIntro {
                     editor.putBoolean(prefKey, (Boolean) value);
                     saved++;
                 } else if (value instanceof String) {
-                    editor.putString(prefKey, (String) value);
+                    String stored = Preferences.STREAM_PATH.equals(prefKey)
+                            ? StreamSecret.encode((String) value) : (String) value;
+                    if (stored == null) {
+                        Toast.makeText(this, R.string.ms_secret_failed, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    editor.putString(prefKey, stored);
                     saved++;
                 }
             }

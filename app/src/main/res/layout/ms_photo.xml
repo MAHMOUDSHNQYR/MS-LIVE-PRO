@@ -1,4 +1,4 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:app="http://schemas.android.com/apk/res-auto" xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/photo_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -15,16 +15,27 @@
             android:gravity="center_vertical">
             <TextView android:id="@+id/photo_back" style="@style/MsMode" android:text="@string/photo_back" />
             <TextView android:id="@+id/photo_lens" style="@style/MsMode" android:textColor="#D4AF37" />
+            <TextView android:id="@+id/bokeh_strength" style="@style/MsMode"
+                android:textColor="#D4AF37" android:visibility="gone" />
+            <CheckBox android:id="@+id/photo_sound" android:layout_width="wrap_content"
+                android:layout_height="48dp" android:textColor="#D4AF37" android:text="@string/ms_sound" />
             <TextView android:id="@+id/photo_size" style="@style/MsMode" android:textDirection="ltr" />
             <TextView android:id="@+id/photo_lock" style="@style/MsMode" android:visibility="gone" />
         </LinearLayout>
     </HorizontalScrollView>
 
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
     <androidx.camera.view.PreviewView
         android:id="@+id/still_preview"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_height="match_parent" />
+    <HorizontalScrollView android:id="@+id/pro_panel"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="#DC071426" android:visibility="gone" android:layout_gravity="bottom">
+        <LinearLayout android:id="@+id/pro_rows" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </HorizontalScrollView>
+    </FrameLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -40,6 +51,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
         </HorizontalScrollView>
+        <androidx.appcompat.widget.AppCompatImageButton android:id="@+id/photo_flip"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="@drawable/ms_badge" android:src="@drawable/ic_switch_camera" app:tint="#D4AF37"
+            android:contentDescription="@string/switch_camera_button"
+            android:visibility="gone" android:scaleType="centerInside" android:padding="10dp" />
         <com.google.android.material.floatingactionbutton.FloatingActionButton
             android:id="@+id/photo_capture"
             style="@style/MsCameraButton"

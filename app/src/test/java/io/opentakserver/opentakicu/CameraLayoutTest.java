@@ -56,10 +56,15 @@ public class CameraLayoutTest {
                 root.findViewById(id).setVisibility(active ? View.GONE : View.VISIBLE);
             for (int id : new int[]{R.id.ms_timer,R.id.ms_pause,R.id.ms_tools_toggle})
                 root.findViewById(id).setVisibility(active ? View.VISIBLE : View.GONE);
+            TextView signal = root.findViewById(R.id.ms_signal);
+            signal.setVisibility(active ? View.VISIBLE : View.GONE);
+            signal.setText(context.getString(R.string.ms_reconnecting) + "  -15 dBFS");
             measure(root,w,h);
             Rect preview = bounds(root,R.id.openGlView);
             if (active) {
                 assertEquals(1,timer.getLineCount());
+                assertTrue(preview.contains(bounds(root, R.id.ms_signal)));
+                assertFalse(Rect.intersects(bounds(root,R.id.ms_timer), bounds(root,R.id.ms_signal)));
                 assertTrue(preview.contains(bounds(root,R.id.ms_timer)));
             } else {
                 assertTrue(preview.contains(bounds(root,R.id.ms_modes)));
@@ -101,6 +106,29 @@ public class CameraLayoutTest {
             assertTrue(ratio[0] > first && ratio[0] <= 20);
             zoom.performClick();
         }
+    }
+
+    @Test public void cameraCycleSkipsUnsupportedSurfacesAndWraps() {
+        assertEquals(2, Camera2Service.nextCompatible(0, 4, i -> i == 2));
+        assertEquals(0, Camera2Service.nextCompatible(3, 4, i -> true));
+        assertEquals(1, Camera2Service.nextCompatible(1, 4, i -> false));
+        assertEquals(0, Camera2Service.nextCompatible(0, 1, i -> true));
+    }
+
+    @Test public void photoControlsAndMediaMetadata() {
+        RuntimeEnvironment.setQualifiers("ar-w568dp-h280dp-land-mdpi");
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.OpenTAKICU);
+        ViewGroup root = (ViewGroup) LayoutInflater.from(context).inflate(R.layout.ms_photo, null);
+        root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        root.findViewById(R.id.photo_flip).setVisibility(View.VISIBLE);
+        root.findViewById(R.id.pro_panel).setVisibility(View.VISIBLE);
+        ((android.widget.LinearLayout) root.findViewById(R.id.pro_rows)).addView(new TextView(context));
+        measure(root,568,280);
+        assertFalse(Rect.intersects(bounds(root,R.id.photo_capture), bounds(root,R.id.photo_flip)));
+        assertTrue(bounds(root,R.id.still_preview).contains(bounds(root,R.id.pro_panel)));
+        android.content.ContentValues jpeg = PhotoStore.jpeg("MS_1.jpg");
+        assertEquals("image/jpeg", jpeg.getAsString(android.provider.MediaStore.Images.Media.MIME_TYPE));
+        assertEquals("DCIM/MS LIVE PRO/", jpeg.getAsString(android.provider.MediaStore.Images.Media.RELATIVE_PATH));
     }
 
     @Test public void landscapeCompactArabic() { check("ar", 512, 272); }

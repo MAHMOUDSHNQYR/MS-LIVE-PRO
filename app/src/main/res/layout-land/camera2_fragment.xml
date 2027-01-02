@@ -58,7 +58,7 @@
             android:layout_height="match_parent"
             android:layout_gravity="right"
             android:layout_marginTop="56dp"
-            android:layout_marginBottom="48dp"
+            android:layout_marginBottom="56dp"
             android:elevation="12dp">
             <io.opentakserver.opentakicu.ZoomDial
                 android:id="@+id/zoom_slider"

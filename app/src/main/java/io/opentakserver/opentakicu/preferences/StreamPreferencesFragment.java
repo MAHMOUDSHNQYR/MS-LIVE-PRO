@@ -99,6 +99,9 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat implemen
         path.setOnBindEditTextListener(edit -> {
             edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
             edit.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+            edit.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);
+            edit.setSaveEnabled(false);
+            edit.setImeOptions(edit.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         });
         findPreference(Preferences.STREAM_CERTIFICATE).setOnPreferenceClickListener(this);
         findPreference("test_certificate").setOnPreferenceClickListener(this);
@@ -210,7 +213,11 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat implemen
     @Override
     public boolean onPreferenceChange(@NonNull Preference preference, Object newValue) {
         String key = preference.getKey();
-        Log.d(LOGTAG, "pref change " + key + " " + newValue);
+        if (Preferences.STREAM_ADDRESS.equals(key)
+                && !newValue.equals(io.opentakserver.opentakicu.StreamUrlUtils.publicHost((String) newValue))) {
+            showNotification(getString(R.string.error), getString(R.string.ms_host_only));
+            return false;
+        }
         if (key != null && key.equals(Preferences.STREAM_ADDRESS) && pref.getString(Preferences.STREAM_PROTOCOL, Preferences.STREAM_PROTOCOL_DEFAULT).equals("udp")) {
             try {
                 Inet4Address address = (Inet4Address) Inet4Address.getByName((String) newValue);

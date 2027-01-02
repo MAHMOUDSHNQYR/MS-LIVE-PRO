@@ -5,11 +5,8 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CaptureRequest;
 import android.util.Range;
 import android.widget.LinearLayout;
-import android.widget.Spinner;
-import android.widget.ArrayAdapter;
+import android.widget.PopupMenu;
 import android.widget.TextView;
-import android.widget.ScrollView;
-import androidx.appcompat.app.AlertDialog;
 import androidx.camera.camera2.interop.CaptureRequestOptions;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -71,25 +68,34 @@ final class PhotoControls {
         if (wb != null) b.setCaptureRequestOption(CaptureRequest.CONTROL_AWB_MODE, wb);
     }
 
-    private static Spinner row(LinearLayout rows, String title, List<String> items, int selected) {
-        Context context = rows.getContext();
-        TextView label = new TextView(context);
-        label.setText(title);
-        label.setTextColor(0xffd4af37);
-        rows.addView(label);
-        Spinner spinner = new Spinner(context);
-        ArrayList<String> options = new ArrayList<>();
-        options.add(context.getString(R.string.photo_auto));
-        options.addAll(items);
-        spinner.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_spinner_dropdown_item, options));
-        spinner.setSelection(selected + 1);
-        rows.addView(spinner);
-        return spinner;
+    private static TextView chip(LinearLayout rows, String text) {
+        TextView button = new TextView(rows.getContext());
+        button.setText(text);
+        button.setTextColor(0xffd4af37);
+        int pad = Math.round(14 * rows.getResources().getDisplayMetrics().density);
+        button.setPadding(pad, pad, pad, pad);
+        rows.addView(button);
+        return button;
     }
 
-    private static <T> T selected(Spinner spinner, List<T> values) {
-        int index = spinner == null ? -1 : spinner.getSelectedItemPosition() - 1;
-        return index < 0 ? null : values.get(index);
+    private <T> void menu(LinearLayout rows, String title, List<String> labels, List<T> values,
+                          T selected, java.util.function.Consumer<T> select, Runnable changed) {
+        if (values.isEmpty()) return;
+        int index = values.indexOf(selected);
+        String auto = rows.getContext().getString(R.string.photo_auto);
+        TextView button = chip(rows, title + " " + (index < 0 ? auto : labels.get(index)));
+        button.setOnClickListener(v -> {
+            PopupMenu popup = new PopupMenu(v.getContext(), v);
+            popup.getMenu().add(0, 0, 0, auto);
+            for (int i = 0; i < labels.size(); i++) popup.getMenu().add(0, i+1, i+1, labels.get(i));
+            popup.setOnMenuItemClickListener(item -> {
+                int i = item.getItemId() - 1;
+                select.accept(i < 0 ? null : values.get(i));
+                changed.run();
+                return true;
+            });
+            popup.show();
+        });
     }
 
     private static List<String> labels(List<?> values) {
@@ -98,14 +104,15 @@ final class PhotoControls {
         return labels;
     }
 
-    void show(Context context, Runnable changed) {
-        LinearLayout rows = new LinearLayout(context);
-        rows.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * context.getResources().getDisplayMetrics().density);
-        rows.setPadding(pad, pad, pad, pad);
-        TextView note = new TextView(context);
-        note.setText(R.string.photo_manual_note);
-        rows.addView(note);
+    void show(LinearLayout rows, Runnable changed) {
+        Context context = rows.getContext();
+        rows.removeAllViews();
+        chip(rows, context.getString(R.string.photo_auto)).setOnClickListener(v -> {
+            iso = wb = ev = null;
+            shutter = null;
+            distance = null;
+            changed.run();
+        });
         List<Integer> sensitivities = new ArrayList<>();
         for (int v : new int[]{50,100,200,400,800,1600,3200,6400,12800}) {
             if (sensitivity.contains(v)) sensitivities.add(v);
@@ -113,47 +120,37 @@ final class PhotoControls {
         if (!sensitivities.contains(sensitivity.getLower())) sensitivities.add(0,sensitivity.getLower());
         List<Long> times = new ArrayList<>();
         List<String> speeds = new ArrayList<>();
-        for (int d : new int[]{8000,4000,2000,1000,500,250,125,60,30,15,8,4,2,1}) {
+        for (int d : new int[]{8000,4000,2000,1000,500,250,125,100,60,50,30,15,8,4,2,1}) {
             long ns = 1_000_000_000L / d;
             if (exposure.contains(ns)) {
                 times.add(ns);
                 speeds.add("1/" + d + " s");
             }
         }
-        Spinner sensitivityMenu = row(rows, "ISO", labels(sensitivities), sensitivities.indexOf(iso));
-        Spinner timeMenu = row(rows, context.getString(R.string.photo_shutter), speeds, times.indexOf(shutter));
+        menu(rows, "ISO", labels(sensitivities), sensitivities, iso, value -> {
+            iso = value;
+            if (value == null) shutter = null;
+            else if (shutter == null) shutter = exposure.clamp(1_000_000_000L / 60);
+        }, changed);
+        menu(rows, context.getString(R.string.photo_shutter), speeds, times, shutter, value -> {
+            shutter = value;
+            if (value == null) iso = null;
+            else if (iso == null) iso = sensitivity.clamp(100);
+        }, changed);
         List<Float> distances = new ArrayList<>();
         if (focus != null && focus > 0) for (int i = 0; i <= 20; i++) distances.add(focus * (i / 20f));
         List<String> focusLabels = new ArrayList<>();
         for (Float d : distances) focusLabels.add(String.format(Locale.US, "%.2f", d));
-        Spinner focusMenu = distances.isEmpty() ? null : row(rows, context.getString(R.string.photo_focus),
-                focusLabels, distances.indexOf(distance));
+        menu(rows, context.getString(R.string.photo_focus), focusLabels, distances, distance,
+                value -> distance = value, changed);
         List<String> presets = new ArrayList<>();
         for (int name : names) presets.add(context.getString(name));
-        Spinner wbMenu = presets.isEmpty() ? null : row(rows, context.getString(R.string.photo_wb), presets, balance.indexOf(wb));
+        menu(rows, context.getString(R.string.photo_wb), presets, balance, wb, value -> wb = value, changed);
         List<Integer> steps = new ArrayList<>();
         if (compensation != null && !compensation.getLower().equals(compensation.getUpper())) {
             for (int i = compensation.getLower(); i <= compensation.getUpper(); i++) steps.add(i);
         }
-        Spinner evMenu = steps.isEmpty() ? null : row(rows, context.getString(R.string.photo_ev), labels(steps), steps.indexOf(ev));
-        ScrollView scroll = new ScrollView(context);
-        scroll.addView(rows);
-        new AlertDialog.Builder(context).setTitle(R.string.pro_mode).setView(scroll)
-                .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.ok, (dialog, which) -> {
-                    Integer newIso = selected(sensitivityMenu, sensitivities);
-                    Long newTime = selected(timeMenu, times);
-                    if ((iso != null && newIso == null) || (shutter != null && newTime == null)
-                            || (newIso == null && newTime == null)) {
-                        iso = null;
-                        shutter = null;
-                    } else {
-                        iso = newIso == null ? sensitivity.clamp(100) : newIso;
-                        shutter = newTime == null ? exposure.clamp(1_000_000_000L / 60) : newTime;
-                    }
-                    distance = selected(focusMenu, distances);
-                    wb = selected(wbMenu, balance);
-                    ev = selected(evMenu, steps);
-                    changed.run();
-                }).show();
+        if (!manualExposure()) menu(rows, context.getString(R.string.photo_ev), labels(steps),
+                steps, ev, value -> ev = value, changed);
     }
 }

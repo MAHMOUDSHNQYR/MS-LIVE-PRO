@@ -304,4 +304,13 @@
     <string name="lens_wide">واسعة</string>
     <string name="lens_standard">قياسية</string>
     <string name="lens_tele">مقرّبة</string>
+    <string name="ms_connecting">جارٍ الاتصال…</string>
+    <string name="ms_reconnecting">إعادة الاتصال…</string>
+    <string name="ms_offline">انقطع البث</string>
+    <string name="ms_clip">⚠ ذروة الصوت</string>
+    <string name="ms_sound">صوت الغالق</string>
+    <string name="ms_horizon">تثبيت الأفق · أفقي 16:9 (تجريبي مع قص الصورة)</string>
+    <string name="ms_secret_failed">تعذّرت حماية مفتاح البث. لم تُحفظ التغييرات.</string>
+    <string name="ms_host_only">أدخل اسم الخادم فقط. ضع مفتاح البث في حقل المسار المحمي.</string>
+    <string name="ms_horizon_unavailable">تثبيت الأفق غير متاح. اختر دقة 16:9 على هاتف يدعم مستشعر الجاذبية.</string>
 </resources>

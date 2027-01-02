@@ -279,7 +279,7 @@ public class TcpClient extends Thread implements SharedPreferences.OnSharedPrefe
         uid = prefs.getString(Preferences.UID, Preferences.UID_DEFAULT);
         String transport = prefs.getString(Preferences.STREAM_PROTOCOL, Preferences.STREAM_PROTOCOL_DEFAULT);
         path = transport.startsWith("rtmp") ? "MS LIVE PRO"
-                : prefs.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT);
+                : StreamSecret.decode(prefs.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT));
     }
 
     @Override

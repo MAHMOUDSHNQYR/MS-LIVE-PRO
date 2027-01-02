@@ -32,6 +32,7 @@ public final class ZoomDial extends View {
     void setListener(Listener listener) { this.listener = listener; }
 
     void range(float min, float max, float current) {
+        removeCallbacks(slide);
         scale = new ZoomScale(min, max);
         setVisibility(scale.max > scale.min ? VISIBLE : GONE);
         setValue(current);
@@ -69,12 +70,24 @@ public final class ZoomDial extends View {
                     : Math.min(getWidth() * .47f, getHeight() - 4 * dp);
     }
 
+    private float target;
+    private final Runnable slide = new Runnable() {
+        @Override public void run() {
+            float gap = target - scale.fraction(value);
+            boolean finish = Math.abs(gap) < .002f;
+            setValue(scale.ratio(finish ? target : target - gap * .66f));
+            if (listener != null) listener.zoom(value);
+            if (!finish) postOnAnimation(this);
+        }
+    };
+
     private void drag(float x, float y) {
         float angle = side
                 ? (float) Math.atan2(Math.max(0, getWidth() - x), y - getHeight() / 2f)
                 : (float) Math.atan2(Math.max(0, getHeight() - y), getWidth() / 2f - x);
-        setValue(scale.ratio(angle / (float) Math.PI));
-        if (listener != null) listener.zoom(value);
+        target = angle / (float) Math.PI;
+        removeCallbacks(slide);
+        slide.run();
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -110,6 +123,7 @@ public final class ZoomDial extends View {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(collapse);
+        removeCallbacks(slide);
         super.onDetachedFromWindow();
     }
 

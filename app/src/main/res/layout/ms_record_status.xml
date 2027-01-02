@@ -56,6 +56,10 @@
             </LinearLayout>
         </HorizontalScrollView>
     </LinearLayout>
+    <TextView android:id="@+id/ms_signal"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:paddingHorizontal="8dp" android:background="#DD071426"
+        android:singleLine="true" android:visibility="gone" />
     <LinearLayout
         android:id="@+id/infoOverlay"
         android:layout_width="wrap_content"

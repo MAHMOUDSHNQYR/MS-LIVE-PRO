@@ -149,6 +149,10 @@ public class Camera2Fragment extends Fragment
             camera_service = cameraService;
             if (cameraService != null) {
                 popupMenuHandler = new PopupMenuHandler(cameraService, getActivity());
+                if (!service_bound && (cameraService.getStream().isRecording() || cameraService.getStream().isStreaming())) {
+                    mode = cameraService.getStream().isStreaming() ? CaptureMode.LIVE : CaptureMode.VIDEO;
+                    activity.bindService(new Intent(activity, Camera2Service.class), mConnection, Context.BIND_IMPORTANT);
+                }
                 setZoomRange();
             } else {
                 Log.e(LOGTAG, "observer service null");
@@ -391,6 +395,13 @@ public class Camera2Fragment extends Fragment
     }
 
     @Override
+    public void onDestroyView() {
+        handler.removeCallbacks(msTimerTick);
+        activity.unregisterReceiver(receiver);
+        super.onDestroyView();
+    }
+
+    @Override
     public void onDestroy() {
         pref.unregisterOnSharedPreferenceChangeListener(this);
         super.onDestroy();
@@ -403,6 +414,11 @@ public class Camera2Fragment extends Fragment
                 Log.w(LOGTAG, "Network callback was not registered", e);
             }
             networkCallbackRegistered = false;
+        }
+        if (camera_service != null && (camera_service.getStream().isRecording()
+                || camera_service.getStream().isStreaming()) && activity.isChangingConfigurations()) {
+            if (service_bound) activity.unbindService(mConnection);
+            return;
         }
         if (camera_service != null) {
             camera_service.stopPreview();
@@ -483,7 +499,7 @@ public class Camera2Fragment extends Fragment
     }
 
     private CaptureMode mode;
-    private TextView msRecordingTimer, msPauseButton;
+    private TextView signal, msRecordingTimer, msPauseButton;
     private View tools, toggle, info, modes;
     private boolean busy;
     private long toolsUntil;
@@ -545,6 +561,16 @@ public class Camera2Fragment extends Fragment
             if (busy && android.os.SystemClock.elapsedRealtime() >= toolsUntil) tools.setVisibility(View.GONE);
             msPauseButton.setVisibility(recording ? View.VISIBLE : View.GONE);
             msRecordingTimer.setVisibility(busy ? View.VISIBLE : View.GONE);
+            String status = "";
+            int peak = busy ? camera_service.meter.read() : -1;
+            if (busy && camera_service.liveStatus() != 0) status = getString(camera_service.liveStatus());
+            if (peak >= 0) {
+                int db = (int) Math.round(20 * Math.log10(Math.max(1, peak) / 32768.0));
+                status += "  " + (peak >= 32760 ? getString(R.string.ms_clip) : db + " dBFS");
+            }
+            signal.setText(status);
+            signal.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
+            signal.setTextColor(peak >= 32760 ? 0xffff4955 : 0xffd4af37);
             if (recording) {
                 boolean paused = camera_service.isMsRecordingPaused();
                 msPauseButton.setEnabled(camera_service.canPause());
@@ -559,13 +585,14 @@ public class Camera2Fragment extends Fragment
                 msRecordingTimer.setText(text);
             } else if (streaming) {
                 msRecordingTimer.setTextColor(0xffff4955);
-                msRecordingTimer.setText(R.string.live);
+                msRecordingTimer.setVisibility(View.GONE);
             }
             handler.postDelayed(this, 250);
         }
     };
 
     private void getViews() {
+        signal = activity.findViewById(R.id.ms_signal);
         msRecordingTimer = activity.findViewById(R.id.ms_timer);
         msPauseButton = activity.findViewById(R.id.ms_pause);
         msPauseButton.setOnClickListener(v -> {
@@ -853,7 +880,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void surfaceChanged(@NonNull SurfaceHolder surfaceHolder, int format, int width, int height) {
         Log.d(LOGTAG, "surfaceChanged");
-        if (camera_service != null && openGlView.getHolder().getSurface().isValid()) {
+        if (camera_service != null && surfaceHolder == openGlView.getHolder() && surfaceHolder.getSurface().isValid()) {
             Log.i(LOGTAG, "surfacechanged starting preview");
             camera_service.startPreview(openGlView);
             setZoomRange();
@@ -863,7 +890,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void surfaceDestroyed(@NonNull SurfaceHolder surfaceHolder) {
         Log.d(LOGTAG, "surfaceDestroyed");
-        if (camera_service != null) {
+        if (camera_service != null && openGlView.getHolder() == surfaceHolder) {
             camera_service.stopPreview();
         }
     }

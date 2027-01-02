@@ -57,7 +57,10 @@ public final class PhotoActivity extends AppCompatActivity {
     private Camera camera;
     private Preview preview;
     private ImageCapture capture;
-    private boolean saving, locked, pro;
+    private boolean saving, locked, pro, opening;
+    private int requestId;
+    private final android.media.MediaActionSound sound = new android.media.MediaActionSound();
+    private android.widget.CheckBox audible;
     private int extension = ExtensionMode.NONE;
 
     @Override protected void onCreate(Bundle state) {
@@ -78,6 +81,10 @@ public final class PhotoActivity extends AppCompatActivity {
         modes = findViewById(R.id.still_modes);
         lock = findViewById(R.id.photo_lock);
         findViewById(R.id.photo_back).setOnClickListener(v -> finish());
+        audible = findViewById(R.id.photo_sound);
+        audible.setChecked(getPreferences(0).getBoolean("sound", false));
+        audible.setOnCheckedChangeListener((v, checked) ->
+                getPreferences(0).edit().putBoolean("sound", checked).apply());
         shutter.setOnClickListener(v -> save());
         lensLabel.setOnClickListener(v -> {
             if (saving || lenses == null) return;
@@ -154,8 +161,8 @@ public final class PhotoActivity extends AppCompatActivity {
         button.setTextColor(type == extension && manual == pro ? 0xffd4af37 : 0xffffffff);
         button.setOnClickListener(v -> {
             if (saving) return;
-            if (manual && pro) controls.show(this, this::updateControls);
-            else bind(lens, type, manual);
+            if (type == extension && manual == pro) return;
+            bind(lens, type, manual);
         });
         modes.addView(button);
     }
@@ -168,7 +175,67 @@ public final class PhotoActivity extends AppCompatActivity {
         if (controls.hasManual() && !lens.physical) option(R.string.pro_mode, ExtensionMode.NONE, true);
     }
 
+    private void configureBokeh() {
+        TextView strength = findViewById(R.id.bokeh_strength);
+        strength.setVisibility(View.GONE);
+        strength.setOnClickListener(null);
+        if (extension != ExtensionMode.BOKEH) return;
+        try {
+            androidx.camera.extensions.CameraExtensionsInfo info =
+                    extensions.getCameraExtensionsInfo(camera.getCameraInfo());
+            if (info == null || !info.isExtensionStrengthAvailable()) return;
+            androidx.camera.extensions.CameraExtensionsControl control =
+                    extensions.getCameraExtensionsControl(camera.getCameraControl());
+            if (control == null) return;
+            strength.setText(R.string.portrait_mode);
+            strength.setVisibility(View.VISIBLE);
+            Camera bound = camera;
+            strength.setOnClickListener(v -> {
+                android.widget.PopupMenu menu = new android.widget.PopupMenu(this, v);
+                for (int i = 0; i <= 100; i += 25) menu.getMenu().add(0, i, i, i + "%");
+                menu.setOnMenuItemClickListener(item -> {
+                    if (saving || opening || camera != bound) return false;
+                    try {
+                        control.setExtensionStrength(item.getItemId());
+                        strength.setText(getString(R.string.portrait_mode) + " " + item.getTitle());
+                    } catch (RuntimeException unsupported) {
+                        strength.setVisibility(View.GONE);
+                    }
+                    return true;
+                });
+                menu.show();
+            });
+        } catch (RuntimeException unavailable) {
+            // Strength is optional even when the vendor provides a working bokeh session.
+        }
+    }
+
+    private void configureFlip() {
+        View flip = findViewById(R.id.photo_flip);
+        flip.setVisibility(View.GONE);
+        Integer facing = lens.characteristics.get(CameraCharacteristics.LENS_FACING);
+        if (facing == null) return;
+        int target = facing == CameraCharacteristics.LENS_FACING_FRONT
+                ? CameraCharacteristics.LENS_FACING_BACK : CameraCharacteristics.LENS_FACING_FRONT;
+        for (PhotoLens candidate : lenses) {
+            if (candidate.physical || !Integer.valueOf(target).equals(
+                    candidate.characteristics.get(CameraCharacteristics.LENS_FACING))) continue;
+            flip.setVisibility(View.VISIBLE);
+            flip.setOnClickListener(v -> {
+                int mode = ExtensionMode.NONE;
+                if (extension != ExtensionMode.NONE && extensions != null) {
+                    try {
+                        if (extensions.isExtensionAvailable(candidate.selector, extension)) mode = extension;
+                    } catch (RuntimeException unsupported) { /* ordinary JPEG */ }
+                }
+                bind(candidate, mode, false);
+            });
+            break;
+        }
+    }
+
     private void release() {
+        requestId++;
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         if (provider != null && preview != null && capture != null) provider.unbind(preview, capture);
         preview = null;
@@ -178,7 +245,19 @@ public final class PhotoActivity extends AppCompatActivity {
     }
 
     private void bind(PhotoLens next, int type, boolean manual) {
-        if (saving || isFinishing() || isDestroyed()) return;
+        if (saving || opening || isFinishing() || isDestroyed()) return;
+        if (camera != null && next == lens && type == extension && type == ExtensionMode.NONE
+                && camera.getCameraInfo().getCameraState().getValue() != null
+                && camera.getCameraInfo().getCameraState().getValue().getType() == androidx.camera.core.CameraState.Type.OPEN) {
+            pro = manual;
+            locked = false;
+            camera.getCameraControl().cancelFocusAndMetering();
+            controls = new PhotoControls(lens.characteristics);
+            refreshModes();
+            updateControls();
+            return;
+        }
+        opening = true;
         PhotoLens previous = lens;
         release();
         locked = false;
@@ -200,6 +279,8 @@ public final class PhotoActivity extends AppCompatActivity {
             extension = type;
             pro = manual;
             controls = new PhotoControls(lens.characteristics);
+            configureFlip();
+            configureBokeh();
             lensLabel.setText(lens.label(this));
             if (capture.getResolutionInfo() != null) {
                 Size resolution = capture.getResolutionInfo().getResolution();
@@ -211,10 +292,16 @@ public final class PhotoActivity extends AppCompatActivity {
             camera.getCameraInfo().getCameraState().observe(this, state -> {
                 if (camera != bound) return;
                 shutter.setEnabled(!saving && state.getType() == androidx.camera.core.CameraState.Type.OPEN);
-                if (state.getError() != null) message(R.string.photo_error);
+                if (state.getType() == androidx.camera.core.CameraState.Type.OPEN) opening = false;
+                if (state.getError() != null) {
+                    opening = false;
+                    if (state.getError().getType() == androidx.camera.core.CameraState.ErrorType.CRITICAL)
+                        message(R.string.photo_error);
+                }
             });
-            if (manual) controls.show(this, this::updateControls);
+
         } catch (RuntimeException incompatible) {
+            opening = false;
             message(R.string.photo_error);
             release();
             if (previous != null && (previous != next || type != ExtensionMode.NONE || manual)) {
@@ -254,6 +341,8 @@ public final class PhotoActivity extends AppCompatActivity {
 
     private void updateControls() {
         if (camera == null) return;
+        findViewById(R.id.pro_panel).setVisibility(pro ? View.VISIBLE : View.GONE);
+        if (pro) controls.show(findViewById(R.id.pro_rows), this::updateControls);
         Integer afRegions = lens.characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
         boolean canLock = afRegions != null && afRegions > 0 && extension == ExtensionMode.NONE && !controls.manualFocus() && !controls.manualExposure()
                 && Boolean.TRUE.equals(lens.characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE));
@@ -275,8 +364,9 @@ public final class PhotoActivity extends AppCompatActivity {
         Camera current = camera;
         ListenableFuture<Void> applied = Camera2CameraControl.from(current.getCameraControl())
                 .setCaptureRequestOptions(options.build());
+        int id = ++requestId;
         applied.addListener(() -> {
-            if (camera != current || isDestroyed()) return;
+            if (id != requestId || camera != current || isDestroyed()) return;
             try { applied.get(); }
             catch (Exception failure) { message(R.string.photo_error); }
         }, main);
@@ -288,10 +378,7 @@ public final class PhotoActivity extends AppCompatActivity {
         ImageCapture.OutputFileOptions output;
         File file = new File(PathUtils.getRecordPath(), name);
         if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
-            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-            values.put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/MS LIVE PRO");
+            ContentValues values = PhotoStore.jpeg(name);
             output = new ImageCapture.OutputFileOptions.Builder(getContentResolver(),
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build();
         } else {
@@ -303,12 +390,22 @@ public final class PhotoActivity extends AppCompatActivity {
             output = new ImageCapture.OutputFileOptions.Builder(file).build();
         }
         saving = true;
+        findViewById(R.id.pro_panel).setVisibility(View.GONE);
         shutter.setEnabled(false);
         capture.setTargetRotation(view.getDisplay().getRotation());
         capture.takePicture(output, main, new ImageCapture.OnImageSavedCallback() {
             @Override public void onImageSaved(@NonNull ImageCapture.OutputFileResults result) {
                 if (Build.VERSION.SDK_INT < 29) MediaScannerConnection.scanFile(getApplicationContext(),
                         new String[]{file.getAbsolutePath()}, null, null);
+                if (!isFinishing() && !isDestroyed() && hasWindowFocus()) {
+                    shutter.animate().scaleX(.8f).scaleY(.8f).setDuration(85).withEndAction(() ->
+                            shutter.animate().scaleX(1).scaleY(1).setDuration(120).start()).start();
+                    android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+                    if (audible.isChecked() && audio != null &&
+                            audio.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL &&
+                            audio.getStreamVolume(android.media.AudioManager.STREAM_SYSTEM) > 0)
+                        sound.play(android.media.MediaActionSound.SHUTTER_CLICK);
+                }
                 done(R.string.photo_saved);
             }
             @Override public void onError(@NonNull ImageCaptureException exception) {
@@ -317,7 +414,10 @@ public final class PhotoActivity extends AppCompatActivity {
             private void done(int text) {
                 saving = false;
                 if (!isDestroyed()) {
-                    shutter.setEnabled(capture != null);
+                    if (pro) findViewById(R.id.pro_panel).setVisibility(View.VISIBLE);
+                    shutter.setEnabled(capture != null && camera != null &&
+                            camera.getCameraInfo().getCameraState().getValue() != null &&
+                            camera.getCameraInfo().getCameraState().getValue().getType() == androidx.camera.core.CameraState.Type.OPEN);
                     message(text);
                 }
             }
@@ -328,8 +428,14 @@ public final class PhotoActivity extends AppCompatActivity {
         Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
+    @Override protected void onStop() {
+        if (isFinishing()) release();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
         release();
+        sound.release();
         super.onDestroy();
     }
 }

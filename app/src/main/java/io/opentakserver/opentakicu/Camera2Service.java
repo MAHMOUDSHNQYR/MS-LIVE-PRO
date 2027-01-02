@@ -34,15 +34,12 @@ import okhttp3.Response;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.BroadcastReceiver;
-import android.content.ContentResolver;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
-import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -60,10 +57,8 @@ import android.os.BatteryManager;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
-import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
-import android.provider.MediaStore;
 import android.util.Log;
 import android.util.Size;
 import android.util.SizeF;
@@ -110,7 +105,6 @@ import com.topjohnwu.superuser.Shell;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.security.KeyStore;
 import java.security.SecureRandom;
 import java.text.SimpleDateFormat;
@@ -244,7 +238,15 @@ public class Camera2Service extends Service implements ConnectChecker,
         return clock.elapsed(SystemClock.elapsedRealtime());
     }
 
+    private HorizonFilter horizon;
+    private android.hardware.Sensor gravity;
+
     private synchronized void closeTicker() {
+        if (horizon != null) {
+            sensorManager.unregisterListener(horizon);
+            getStream().getGlInterface().removeFilter(horizon);
+            horizon = null;
+        }
         if (ticker != null) ticker.close();
         ticker = null;
     }
@@ -289,6 +291,8 @@ public class Camera2Service extends Service implements ConnectChecker,
         Log.d(LOGTAG, "onCreate");
 
         preferences = PreferenceManager.getDefaultSharedPreferences(this);
+        if (!StreamSecret.migrate(preferences))
+            Toast.makeText(this, R.string.ms_secret_failed, Toast.LENGTH_LONG).show();
         preferences.registerOnSharedPreferenceChangeListener(this);
         notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
 
@@ -346,6 +350,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     private void getCameraIds() {
         if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)) {
             Camera2Source camera2Source = (Camera2Source) getStream().getVideoSource();
+            cameraIds.clear();
             cameraIds.addAll(Arrays.asList(camera2Source.camerasAvailable()));
 
             // Adds the 200 MegaPixel camera on the Ulefone Armor 26 Ultra
@@ -369,7 +374,9 @@ public class Camera2Service extends Service implements ConnectChecker,
                 cameraIds.add(wideAngleCamId + "");
             }
 
-            Log.d(LOGTAG, "Got cameraIds " + cameraIds);
+            java.util.Set<String> unique = new java.util.LinkedHashSet<>(cameraIds);
+            cameraIds.clear();
+            cameraIds.addAll(unique);
         }
     }
 
@@ -474,6 +481,18 @@ public class Camera2Service extends Service implements ConnectChecker,
         return  new RtspStream(getApplicationContext(), this);
     }
 
+    private final LiveRetry retry = new LiveRetry();
+    private volatile int liveStatus;
+    final PeakMeter meter = new PeakMeter();
+
+    private MicrophoneSource meteredMic() {
+        MicrophoneSource mic = new MicrophoneSource();
+        mic.setAudioEffect(meter);
+        return mic;
+    }
+
+    int liveStatus() { return liveStatus; }
+
     private boolean photoSession;
 
     boolean enterPhotoSession() {
@@ -491,7 +510,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     public void startPreview(OpenGlView openGlView) {
-        if (photoSession) return;
+        if (photoSession || openGlView == null || !openGlView.getHolder().getSurface().isValid()) return;
         this.openGlView = openGlView;
         // For screen source, never show screen capture in the local preview while streaming,
         // to avoid a recursive feedback loop. Preview is only used as a camera fallback.
@@ -689,7 +708,31 @@ public class Camera2Service extends Service implements ConnectChecker,
         return redLightEnabled;
     }
 
+    private int nextCamera(int current) {
+        CameraManager manager = getSystemService(CameraManager.class);
+        return nextCompatible(current, cameraIds.size(), index -> {
+            try {
+                CameraCharacteristics info = manager.getCameraCharacteristics(cameraIds.get(index));
+                android.hardware.camera2.params.StreamConfigurationMap map =
+                        info.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                Size[] sizes = map == null ? null : map.getOutputSizes(android.graphics.SurfaceTexture.class);
+                return sizes != null && Arrays.asList(sizes).contains(resolution);
+            } catch (CameraAccessException | IllegalArgumentException unavailable) {
+                return false;
+            }
+        });
+    }
+
+    static int nextCompatible(int current, int count, java.util.function.IntPredicate compatible) {
+        for (int i = 1; i < count; i++) {
+            int index = (current + i) % count;
+            if (compatible.test(index)) return index;
+        }
+        return current;
+    }
+
     public void switchCamera() {
+        if (photoSession || !(getStream().getVideoSource() instanceof Camera2Source)) return;
         if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)) {
             Log.d(LOGTAG, "Camera Changed");
             Camera2Source camera2Source = (Camera2Source) getStream().getVideoSource();
@@ -697,18 +740,24 @@ public class Camera2Service extends Service implements ConnectChecker,
             if (cameraIds.isEmpty())
                 getCameraIds();
 
+            if (cameraIds.size() < 2) return;
+            currentCameraId = Math.max(0, cameraIds.indexOf(camera2Source.getCurrentCameraId()));
             // Turn off the IR LEDs if they're on and we're switching away from the IR Camera
             if (cameraIds.get(currentCameraId).equals(redLightCameraId + "") && redLightEnabled) {
                 toggleRedLights();
             }
 
             // Switch the camera
-            currentCameraId++;
-            if (currentCameraId > cameraIds.size() - 1) {
-                currentCameraId = 0;
-            }
+            int next = nextCamera(currentCameraId);
+            if (next == currentCameraId) return;
+            currentCameraId = next;
             Log.d(LOGTAG, "Switching to camera " + cameraIds.get(currentCameraId));
-            camera2Source.openCameraId(cameraIds.get(currentCameraId));
+            try {
+                camera2Source.openCameraId(cameraIds.get(currentCameraId));
+            } catch (RuntimeException unavailable) {
+                Toast.makeText(this, R.string.photo_error, Toast.LENGTH_SHORT).show();
+                return;
+            }
 
             // Turn on the IR LEDs if we're switching to the IR Camera
             if (cameraIds.get(currentCameraId).equals(redLightCameraId + "")) {
@@ -720,6 +769,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                 CameraCharacteristics cameraCharacteristics = cameraManager.getCameraCharacteristics(camera2Source.getCurrentCameraId());
                 float[] maxFocus = cameraCharacteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
                 SizeF size = cameraCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                if (size == null || maxFocus == null || maxFocus.length == 0) return;
                 float w = size.getWidth();
                 float h = size.getHeight();
                 horizonalFov = (2*Math.atan(w/(maxFocus[0]*2))) * 180/Math.PI;
@@ -860,6 +910,16 @@ public class Camera2Service extends Service implements ConnectChecker,
             StreamFailure.Action action = StreamFailure.action(source == getStream(),
                     source.isStreaming(), source.isRecording());
             if (action == StreamFailure.Action.IGNORE) return;
+            if (protocol.startsWith("rtmp") || protocol.startsWith("rtsp")) {
+                long delay = retry.delay(failure);
+                if (delay == 0) return;
+                if (delay > 0 && source.getStreamClient().reTry(delay, "transport")) {
+                    liveStatus = R.string.ms_reconnecting;
+                    showNotification(getString(liveStatus), true);
+                    return;
+                }
+            }
+            liveStatus = R.string.ms_offline;
             int message = failure == StreamFailure.AUTH ? R.string.live_auth_failed
                     : failure == StreamFailure.NETWORK ? R.string.network_lost : R.string.live_failed;
             if (action == StreamFailure.Action.STOP_SESSION) {
@@ -877,11 +937,16 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     @Override
     public void onConnectionStarted(@NonNull String s) {
+        retry.starting();
 
     }
 
     @Override
     public void onConnectionSuccess() {
+        if (!getStream().isStreaming()) return;
+        retry.connected();
+        liveStatus = R.string.live;
+        showNotification(getString(R.string.stream_in_progress), true);
         if (adaptive_bitrate) {
             Log.d(LOGTAG, "Setting adaptive bitrate");
             bitrateAdapter = new BitrateAdapter(bitrate -> {
@@ -896,7 +961,10 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     @Override
     public void onDisconnect() {
-        if (getStream().isStreaming()) networkFailed(StreamFailure.CONNECTION);
+        // RTMP and RTSP issue this callback only for explicit disconnect(true).
+        // A delayed callback from a stopped session must not restart the next one.
+        if (!protocol.startsWith("rtmp") && !protocol.startsWith("rtsp") && getStream().isStreaming())
+            networkFailed(StreamFailure.CONNECTION);
     }
 
     @Override
@@ -945,7 +1013,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     public boolean prepareEncoders() {
-        if (photoSession) return false;
+        if (photoSession || getStream().isRecording() || getStream().isStreaming()) return false;
         Log.d(LOGTAG, "prepareEncoders");
         /*if (prepareAudio && prepareVideo) {
             Log.d(LOGTAG, "already prepared");
@@ -1007,8 +1075,13 @@ public class Camera2Service extends Service implements ConnectChecker,
                 getStream().changeVideoSource(new Camera2Source(getApplicationContext()));
             }
         } else {
-            prepareVideo = getStream().prepareVideo(width, height, bitrate, fps, 2, CameraHelper.getCameraOrientation(getApplicationContext()));
-            getStream().changeVideoSource(new Camera2Source(getApplicationContext()));
+            gravity = preparingStreamStart && preferences.getBoolean("ms_horizon", false)
+                    && width * 9 == height * 16 && sensorManager != null
+                    ? sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY) : null;
+            int rotation = gravity == null ? CameraHelper.getCameraOrientation(this) : 0;
+            prepareVideo = getStream().prepareVideo(width, height, bitrate, fps, 2, rotation);
+            if (!(getStream().getVideoSource() instanceof Camera2Source))
+                getStream().changeVideoSource(new Camera2Source(getApplicationContext()));
         }
 
         Log.d(LOGTAG, "Sample rate: " + samplerate + " stereo " + stereo);
@@ -1021,16 +1094,16 @@ public class Camera2Service extends Service implements ConnectChecker,
                 getStream().changeAudioSource(new InternalAudioSource(mediaProjection, null));
             } else {
                 Log.d(LOGTAG, "enabling microphone audio for screen capture");
-                getStream().changeAudioSource(new MicrophoneSource());
+                getStream().changeAudioSource(meteredMic());
             }
         } else {
-            getStream().changeAudioSource(new MicrophoneSource());
+            getStream().changeAudioSource(meteredMic());
             Log.d(LOGTAG, "enabling audio");
         }
         prepareAudio = getStream().prepareAudio(samplerate, stereo, audio_bitrate * 1024, echo_cancel, noise_reduction);
         if (!prepareAudio && enable_audio && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
             Log.w(LOGTAG, "Screen audio prepare failed; retrying with microphone");
-            getStream().changeAudioSource(new MicrophoneSource());
+            getStream().changeAudioSource(meteredMic());
             prepareAudio = getStream().prepareAudio(samplerate, stereo, audio_bitrate * 1024, echo_cancel, noise_reduction);
         }
 
@@ -1038,7 +1111,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         // can cause "Cannot create VirtualDisplay with non-current MediaProjection"; handle that
         // gracefully instead of crashing.
         boolean skipPreviewForScreenStart = videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN) && preparingStreamStart;
-        if (openGlView != null && prepareVideo && !skipPreviewForScreenStart) {
+        if (openGlView != null && openGlView.getHolder().getSurface().isValid() && prepareVideo && !skipPreviewForScreenStart) {
             try {
                 getStream().startPreview(openGlView, true);
             } catch (SecurityException e) {
@@ -1065,6 +1138,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         protocol = preferences.getString(Preferences.STREAM_PROTOCOL, Preferences.STREAM_PROTOCOL_DEFAULT);
 
         if (!protocol.equals(oldProtocol)) {
+            if (oldProtocol != null) stopPreview();
             if (protocol.startsWith("rtmp")) {
                 rtmpStream = new RtmpStream(getApplicationContext(), this);
                 rtspStream = null;
@@ -1092,7 +1166,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         stream = preferences.getBoolean(Preferences.STREAM_VIDEO, Preferences.STREAM_VIDEO_DEFAULT);
         address = preferences.getString(Preferences.STREAM_ADDRESS, Preferences.STREAM_ADDRESS_DEFAULT);
         port = Integer.parseInt(preferences.getString(Preferences.STREAM_PORT, Preferences.STREAM_PORT_DEFAULT));
-        path = StreamUrlUtils.normalizePath(preferences.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT));
+        path = StreamUrlUtils.normalizePath(StreamSecret.decode(preferences.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT)));
         tcp = preferences.getBoolean(Preferences.STREAM_USE_TCP, Preferences.STREAM_USE_TCP_DEFAULT);
         username = preferences.getString(Preferences.STREAM_USERNAME, Preferences.STREAM_USERNAME_DEFAULT);
         password = preferences.getString(Preferences.STREAM_PASSWORD, Preferences.STREAM_PASSWORD_DEFAULT);
@@ -1341,6 +1415,8 @@ public class Camera2Service extends Service implements ConnectChecker,
         if (photoSession || mode == CaptureMode.PHOTO) return;
         Log.d(LOGTAG, "startStream");
         if (!getStream().isStreaming() && !getStream().isRecording()) {
+            liveStatus = 0;
+            meter.read();
             stream = mode == CaptureMode.LIVE;
             record = mode.records(preferences.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT));
             if (protocol.equals("rtsp") && tcp) {
@@ -1446,14 +1522,34 @@ public class Camera2Service extends Service implements ConnectChecker,
                     getStream().setRecordController(muxer);
                     muxer.setAudioCodec(AudioCodec.AAC);
                 }
+                if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT) && gravity != null) {
+                    HorizonFilter filter = new HorizonFilter();
+                    if (sensorManager.registerListener(filter, gravity, SensorManager.SENSOR_DELAY_GAME)) {
+                        horizon = filter;
+                        getStream().setOrientation(270);
+                        getStream().getGlInterface().setIsPortrait(false);
+                        if (getStream().getGlInterface().filtersCount() == 0)
+                            getStream().getGlInterface().addFilter(new com.pedro.encoder.input.gl.render.filters.NoFilterRender());
+                        getStream().getGlInterface().addFilter(filter);
+                    }
+                }
+                if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)
+                        && preferences.getBoolean("ms_horizon", false) && horizon == null)
+                    Toast.makeText(this, R.string.ms_horizon_unavailable, Toast.LENGTH_LONG).show();
                 String tickerText = preferences.getString(MsTicker.KEY, "").trim().replaceAll("[\\r\\n]+", " ");
                 if ((stream || record) && !tickerText.isEmpty()) {
                     ticker = new MsTicker(getStream().getGlInterface(), tickerText);
                 }
                 if (stream) {
                     try {
+                        retry.connected();
+                        liveStatus = R.string.ms_connecting;
+                        getStream().getStreamClient().setLogs(false);
+                        if (protocol.startsWith("rtmp") || protocol.startsWith("rtsp"))
+                            getStream().getStreamClient().setReTries(Integer.MAX_VALUE);
                         getStream().startStream(url);
                     } catch (RuntimeException failure) {
+                        liveStatus = R.string.ms_offline;
                         if (failure instanceof SecurityException && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
                             mediaProjection = null;
                         }
@@ -1481,7 +1577,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                         sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
                     }
 
-                    showNotification(getString(R.string.stream_in_progress), true);
+                    showNotification(getString(liveStatus), true);
                 }
 
                 // When streaming screen, stop local preview so we don't recursively display the captured screen.
@@ -1498,7 +1594,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     public void stopStream(String error, String broadcastIntent) {
-        Log.d(LOGTAG, "stopStream " + error);
+        liveStatus = 0;
         closeTicker();
         // Stop projection first while source callbacks/threads are still alive, to reduce
         // dead-thread callback warnings when MediaProjection dispatches onStop.
@@ -1551,46 +1647,15 @@ public class Camera2Service extends Service implements ConnectChecker,
     public void take_photo() {
         getStream().getGlInterface().takePhoto(bitmap -> {
 
-            HandlerThread handlerThread = new HandlerThread("HandlerThread");
-            handlerThread.start();
-            Looper looper = handlerThread.getLooper();
-            Handler handler = new Handler(looper);
-
-            handler.post(() -> {
+            new Thread(() -> {
                 try {
-                    String filename = "OpenTAKICU_".concat(String.valueOf(System.currentTimeMillis()));
-
-                    if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q) {
-                        MediaStore.Images.Media.insertImage(getContentResolver(), bitmap, filename, "image:".concat(filename));
-                        getApplicationContext().sendBroadcast(new Intent(TOOK_PICTURE));
-                        showNotification(getString(R.string.saved_photo), true);
-                    } else {
-                        boolean savedSuccessfully;
-                        OutputStream fos;
-                        ContentResolver resolver =  getApplicationContext().getContentResolver();
-                        ContentValues contentValues = new ContentValues();
-                        contentValues.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                        contentValues.put(MediaStore.MediaColumns.MIME_TYPE, "image/png");
-                        contentValues.put(MediaStore.MediaColumns.RELATIVE_PATH, "DCIM/OpenTAKICU");
-                        Uri imageUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues);
-                        fos = resolver.openOutputStream(imageUri);
-                        getApplicationContext().sendBroadcast(new Intent(TOOK_PICTURE).setPackage(getPackageName()));
-                        savedSuccessfully = bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
-                        fos.flush();
-                        fos.close();
-
-                        if (savedSuccessfully) {
-                            showNotification(getString(R.string.saved_photo), true);
-                        } else {
-                            Log.e(LOGTAG, "Failed to save photo");
-                            showNotification(getString(R.string.saved_photo_failed), false);
-                        }
-                    }
-                } catch (NullPointerException | IOException e) {
-                    Log.e(LOGTAG, "Failed to save photo: ".concat(e.getMessage()));
+                    PhotoStore.save(this, bitmap);
+                    sendBroadcast(new Intent(TOOK_PICTURE).setPackage(getPackageName()));
+                    showNotification(getString(R.string.saved_photo), true);
+                } catch (IOException | RuntimeException failed) {
                     showNotification(getString(R.string.saved_photo_failed), false);
                 }
-            });
+            }, "MS-photo").start();
         });
     }
 

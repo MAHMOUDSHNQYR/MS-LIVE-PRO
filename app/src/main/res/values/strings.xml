@@ -313,4 +313,13 @@
     <string name="lens_wide">Wide</string>
     <string name="lens_standard">Standard</string>
     <string name="lens_tele">Telephoto</string>
+    <string name="ms_connecting">Connecting…</string>
+    <string name="ms_reconnecting">Reconnecting…</string>
+    <string name="ms_offline">Offline</string>
+    <string name="ms_clip">⚠ Clip</string>
+    <string name="ms_sound">Shutter sound</string>
+    <string name="ms_horizon">Horizon lock · 16:9 landscape (experimental crop)</string>
+    <string name="ms_secret_failed">Cannot protect the stream key. Changes were not saved.</string>
+    <string name="ms_host_only">Enter only the host. Use the protected path field for the stream key.</string>
+    <string name="ms_horizon_unavailable">Horizon lock unavailable. Select 16:9 on a phone with a gravity sensor.</string>
 </resources>

@@ -30,7 +30,7 @@
             android:title="@string/stream_port"
             app:defaultValue="8554"
             android:dependency="stream_video" />
-        <EditTextPreference
+        <io.opentakserver.opentakicu.StreamPathPreference
             android:key="path"
             android:selectAllOnFocus="true"
             android:singleLine="true"
