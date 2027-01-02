@@ -13,88 +13,123 @@ public final class ZoomDial extends View {
     private Listener listener;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float dp = getResources().getDisplayMetrics().density;
-    private float min = 1, max = 1, value = 1, lastX;
-    private String label;
+    private ZoomScale scale = new ZoomScale(1, 1);
+    private float value = 1;
+    private String label = "";
+    private boolean expanded;
+    private final Runnable collapse = () -> resize(false);
 
     public ZoomDial(Context context, AttributeSet attrs) {
         super(context, attrs);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setFakeBoldText(true);
-        paint.setTextSize(15 * dp);
         setClickable(true);
-        setValue(1);
+        setFocusable(true);
     }
 
     void setListener(Listener listener) { this.listener = listener; }
 
     void range(float min, float max, float current) {
-        this.min = Math.max(.01f, min);
-        this.max = Math.max(this.min, max);
-        setEnabled(this.max > this.min);
+        scale = new ZoomScale(min, max);
+        setVisibility(scale.max > scale.min ? VISIBLE : GONE);
         setValue(current);
+        resize(false);
     }
 
-    void setValue(float ratio) {
-        value = Math.max(min, Math.min(max, ratio));
-        label = String.format(Locale.US, "%.1f×", value);
-        setContentDescription("التقريب " + label);
+    private void resize(boolean open) {
+        expanded = open;
+        getLayoutParams().height = Math.round((open ? 148 : 48) * dp);
+        requestLayout();
         invalidate();
     }
 
-    private void select(float ratio) {
-        setValue(ratio);
-        if (listener != null) listener.zoom(value);
+    private static String format(float ratio) {
+        return String.format(Locale.US, "%.2f", ratio).replaceFirst("\\.?0+$", "") + "×";
+    }
+
+    void setValue(float ratio) {
+        value = scale.clamp(ratio);
+        label = format(value);
+        setContentDescription(getContext().getString(R.string.zoom_ratio, label));
+        invalidate();
     }
 
     @Override public boolean performClick() {
         super.performClick();
-        select(value < 1 ? 1 : value < 2 && max >= 2 ? 2 : value < 5 && max >= 5 ? 5 : 1);
+        resize(!expanded);
+        if (expanded) postDelayed(collapse, 4000);
         return true;
     }
 
+    private float radius() { return Math.min(getWidth() * .47f, getHeight() - 4 * dp); }
+
+    private void drag(float x, float y) {
+        float angle = (float) Math.atan2(Math.max(0, getHeight() - y), getWidth() / 2f - x);
+        setValue(scale.ratio(angle / (float) Math.PI));
+        if (listener != null) listener.zoom(value);
+    }
+
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (!isEnabled()) return false;
-        float x = event.getX();
+        float x = event.getX(), y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                lastX = x;
-                setPressed(true);
+                if (Math.abs(x - getWidth() / 2f) > (expanded ? radius() : 44 * dp)) return false;
+                removeCallbacks(collapse);
+                if (expanded && (y < getHeight() - 40 * dp || Math.abs(x - getWidth()/2f) > 44 * dp)) {
+                    setPressed(false);
+                    drag(x, y);
+                } else setPressed(true);
                 break;
             case MotionEvent.ACTION_MOVE:
-                if (isPressed() && Math.abs(x - lastX) < 4 * dp) break;
-                setPressed(false);
-                select(value * (float) Math.pow(2, (x - lastX) / (90 * dp)));
-                lastX = x;
+                if (expanded && !isPressed()) drag(x, y);
                 break;
             case MotionEvent.ACTION_UP:
                 if (isPressed()) performClick();
+                else postDelayed(collapse, 3000);
                 setPressed(false);
                 break;
             case MotionEvent.ACTION_CANCEL:
                 setPressed(false);
+                resize(false);
                 break;
         }
         return true;
     }
 
+    @Override protected void onDetachedFromWindow() {
+        removeCallbacks(collapse);
+        super.onDetachedFromWindow();
+    }
+
     @Override protected void onDraw(Canvas c) {
-        float center = getWidth() / 2f;
-        float baseline = getHeight() - 3 * dp;
-        paint.setColor(0xffffd777);
-        c.drawText(label, center, 16 * dp, paint);
-        // Equal travel for each doubling, so wide and telephoto are equally precise.
-        double position = 10 * Math.log(value) / Math.log(2);
-        for (int i = (int) position - 15; i <= position + 15; i++) {
-            double ratio = Math.pow(2, i / 10.0);
-            if (ratio < min || ratio > max) continue;
-            float x = (float) (i - position) * 9 * dp;
-            float y = baseline - x * x / (1000 * dp);
-            paint.setStrokeWidth(dp);
-            paint.setColor(i % 5 == 0 ? 0xfff4d477 : 0xff8193ad);
-            c.drawLine(center + x, y, center + x, y - (i % 5 == 0 ? 12 : 6) * dp, paint);
+        float cx = getWidth()/2f, cy = getHeight(), r = radius();
+        if (expanded) {
+            paint.setColor(0xed071426);
+            c.drawCircle(cx, cy, r, paint);
+            for (int i = 0; i <= 60; i++) {
+                double a = Math.PI * i / 60;
+                float dx = -(float) Math.cos(a), dy = -(float) Math.sin(a);
+                float inner = r - (i % 10 == 0 ? 17 : 10) * dp;
+                paint.setColor(i % 10 == 0 ? 0xffd4af37 : 0xff8c9db4);
+                paint.setStrokeWidth(dp);
+                c.drawLine(cx + dx * inner, cy + dy * inner, cx + dx * (r - 4*dp), cy + dy * (r - 4*dp), paint);
+            }
+            paint.setColor(0xffd4af37);
+            paint.setTextSize(12 * dp);
+            for (int i = 0; i <= 4; i++) {
+                float f = i / 4f;
+                double a = Math.PI * f;
+                c.drawText(format(scale.ratio(f)), cx - (float) Math.cos(a) * (r - 41*dp),
+                        cy - Math.max(10*dp, (float) Math.sin(a) * (r - 35*dp)), paint);
+            }
+            double pointer = Math.PI * scale.fraction(value);
+            c.drawCircle(cx - (float) Math.cos(pointer) * (r - 9*dp),
+                    cy - (float) Math.sin(pointer) * (r - 9*dp) - 4*dp, 5*dp, paint);
         }
-        paint.setStrokeWidth(3 * dp);
-        paint.setColor(0xffffd777);
-        c.drawLine(center, 21 * dp, center, baseline, paint);
+        paint.setColor(0xff071426);
+        c.drawRoundRect(cx - 38*dp, cy - 43*dp, cx + 38*dp, cy - 5*dp, 20*dp, 20*dp, paint);
+        paint.setColor(0xffd4af37);
+        paint.setTextSize(17 * dp);
+        c.drawText(label, cx, cy - 18*dp, paint);
     }
 }

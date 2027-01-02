@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="video_sources">
-        <item>This Device\'s Cameras</item>
-        <item>UVC Camera</item>
+        <item>@string/this_devices_cameras</item>
+        <item>@string/camera_uvc</item>
     </string-array>
 
     <string-array name="video_sources_values">

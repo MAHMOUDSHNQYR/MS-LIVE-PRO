@@ -207,7 +207,7 @@ public class Camera2Fragment extends Fragment
                 activity.runOnUiThread(() -> whiteOverlay.setVisibility(View.INVISIBLE));
             } else if (action != null && action.equals(Camera2Service.NEW_BITRATE)) {
                 long bitrate = intent.getLongExtra(Camera2Service.NEW_BITRATE, 0) / 1000;
-                tvBitrate.setText(bitrate + "kb/s");
+                tvBitrate.setText(getString(R.string.settings_summary_kbps, String.valueOf(bitrate)));
             } else if (action != null && action.equals(Camera2Service.LOCATION_CHANGE)) {
                 last_fix_time = System.currentTimeMillis();
                 tvLocationFix.setText(R.string.yes);
@@ -239,10 +239,11 @@ public class Camera2Fragment extends Fragment
                 Log.d(LOGTAG, "Network lost, no camera service");
                 return;
             }
+            if (!service.getStream().isStreaming()) return;
             Context appContext = service.getApplicationContext();
-            service.stopStream(appContext.getString(R.string.network_lost), null);
+            service.stopStream(appContext.getString(R.string.network_lost), Camera2Service.CONNECTION_FAILED);
             new Handler(Looper.getMainLooper()).post(() ->
-                    Toast.makeText(appContext, "Network lost, stream stopping", Toast.LENGTH_LONG).show());
+                    Toast.makeText(appContext, R.string.network_lost, Toast.LENGTH_LONG).show());
         }
 
         @Override
@@ -260,6 +261,7 @@ public class Camera2Fragment extends Fragment
         Log.d(LOGTAG, "onCreate");
         super.onCreate(savedInstanceState);
         pref = PreferenceManager.getDefaultSharedPreferences(activity);
+        mode = preferredMode();
         pref.registerOnSharedPreferenceChangeListener(this);
 
         screenCaptureLauncher = registerForActivityResult(
@@ -281,7 +283,7 @@ public class Camera2Fragment extends Fragment
                             activity.bindService(new Intent(activity, Camera2Service.class), mConnection, Context.BIND_IMPORTANT);
                         } else {
                             // Already bound (e.g. camera fallback preview); re-prepare with ScreenSource and start streaming.
-                            camera_service.startStream();
+                            camera_service.startStream(mode);
                             if (openGlView != null) {
                                 openGlView.setVisibility(View.INVISIBLE);
                             }
@@ -297,7 +299,7 @@ public class Camera2Fragment extends Fragment
                             screenCaptureOverlay.bringToFront();
                         }
                     } else {
-                        Toast.makeText(activity, "Screen capture permission denied", Toast.LENGTH_LONG).show();
+                        Toast.makeText(activity, R.string.screen_denied, Toast.LENGTH_LONG).show();
                         bStartStop.setImageResource(R.drawable.ic_record);
                         unlockScreenOrientation();
                     }
@@ -354,8 +356,10 @@ public class Camera2Fragment extends Fragment
             tvTakServer.setTextColor(Color.YELLOW);
         }
 
-        tvStreamPath.setText("••••••••");
-        tvBitrate.setText(pref.getString(Preferences.VIDEO_BITRATE, Preferences.VIDEO_BITRATE_DEFAULT) + "kb/s");
+        tvStreamPath.setText(getString(R.string.settings_summary_fps,
+                pref.getString(Preferences.VIDEO_FPS, Preferences.VIDEO_FPS_DEFAULT)));
+        tvBitrate.setText(getString(R.string.settings_summary_kbps,
+                pref.getString(Preferences.VIDEO_BITRATE, Preferences.VIDEO_BITRATE_DEFAULT)));
 
         if (pref.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT)) {
             tvRecording.setText(R.string.not_streaming);
@@ -368,6 +372,7 @@ public class Camera2Fragment extends Fragment
 
     @Override
     public void onDestroy() {
+        pref.unregisterOnSharedPreferenceChangeListener(this);
         super.onDestroy();
         handler.removeCallbacks(msTimerTick);
         Log.d(LOGTAG, "onDestroy");
@@ -456,23 +461,80 @@ public class Camera2Fragment extends Fragment
         }
     }
 
-    private TextView msRecordingTimer;
-    private android.widget.TextView msPauseButton;
+    private CaptureMode mode;
+    private TextView msRecordingTimer, msPauseButton;
+    private View tools, toggle, info, modes;
+    private boolean busy;
+    private long toolsUntil;
+
+    private CaptureMode preferredMode() {
+        return CaptureMode.preferred(pref.getBoolean(Preferences.STREAM_VIDEO, Preferences.STREAM_VIDEO_DEFAULT),
+                pref.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT));
+    }
+
+    private void selectMode(CaptureMode selected) {
+        if (busy || service_bound || awaitingScreenCapturePermission) return;
+        mode = selected;
+        renderControls(false);
+    }
+
+    private void highlight(int id, CaptureMode option) {
+        TextView label = activity.findViewById(id);
+        label.setSelected(mode == option);
+        label.setTextColor(mode == option ? 0xffd4af37 : Color.WHITE);
+        label.setTypeface(null, mode == option ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+    }
+
+    private void renderControls(boolean active) {
+        busy = active;
+        toolsUntil = 0;
+        highlight(R.id.mode_photo, CaptureMode.PHOTO);
+        highlight(R.id.mode_video, CaptureMode.VIDEO);
+        highlight(R.id.mode_live, CaptureMode.LIVE);
+        info.setVisibility(active ? View.GONE : View.VISIBLE);
+        modes.setVisibility(active ? View.GONE : View.VISIBLE);
+        toggle.setVisibility(active ? View.VISIBLE : View.GONE);
+        tools.setVisibility(active ? View.GONE : View.VISIBLE);
+        bStartStop.setVisibility(!active && mode == CaptureMode.PHOTO ? View.GONE : View.VISIBLE);
+        bStartStop.setImageResource(active ? R.drawable.stop : R.drawable.ic_record);
+        bStartStop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(active ? 0xffc52232 : 0xffd4af37));
+        bStartStop.setImageTintList(android.content.res.ColorStateList.valueOf(active ? Color.WHITE : 0xff071426));
+        bStartStop.setContentDescription(getString(mode == CaptureMode.LIVE
+                ? (active ? R.string.stop_stream : R.string.start_stream)
+                : (active ? R.string.stop_record : R.string.start_record)));
+        pictureButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                !active && mode == CaptureMode.PHOTO ? 0xffd4af37 : 0xff071426));
+        pictureButton.setImageTintList(android.content.res.ColorStateList.valueOf(
+                !active && mode == CaptureMode.PHOTO ? 0xff071426 : 0xffd4af37));
+    }
+
     private final Runnable msTimerTick = new Runnable() {
         @Override public void run() {
-            boolean active = camera_service != null && camera_service.getStream().isRecording();
-            msPauseButton.setVisibility(active ? View.VISIBLE : View.GONE);
-            msRecordingTimer.setVisibility(active ? View.VISIBLE : View.GONE);
-            if (active) {
+            boolean recording = camera_service != null && camera_service.getStream().isRecording();
+            boolean streaming = camera_service != null && camera_service.getStream().isStreaming();
+            if (busy != (recording || streaming)) {
+                if (streaming) mode = CaptureMode.LIVE;
+                else if (recording) mode = CaptureMode.VIDEO;
+                renderControls(recording || streaming);
+            }
+            if (busy && android.os.SystemClock.elapsedRealtime() >= toolsUntil) tools.setVisibility(View.GONE);
+            msPauseButton.setVisibility(recording ? View.VISIBLE : View.GONE);
+            msRecordingTimer.setVisibility(busy ? View.VISIBLE : View.GONE);
+            if (recording) {
                 boolean paused = camera_service.isMsRecordingPaused();
                 msPauseButton.setEnabled(camera_service.canPause());
                 msPauseButton.setText(paused ? "▶" : "Ⅱ");
-                msPauseButton.setContentDescription(paused ? "استئناف التسجيل" : "إيقاف التسجيل مؤقتًا");
+                msPauseButton.setContentDescription(getString(paused ? R.string.resume_record : R.string.pause_record));
                 long sec = camera_service.getRecordingElapsedMs() / 1000;
-                msRecordingTimer.setTextColor(paused ? 0xfff4d477 : Color.WHITE);
-                msRecordingTimer.setText(String.format(java.util.Locale.US,
-                        paused ? "Ⅱ %02d:%02d:%02d" : "● %02d:%02d:%02d",
-                        sec / 3600, (sec / 60) % 60, sec % 60));
+                String time = String.format(java.util.Locale.US, "%02d:%02d:%02d",
+                        sec / 3600, (sec / 60) % 60, sec % 60);
+                android.text.SpannableString text = new android.text.SpannableString((paused ? "Ⅱ  " : "REC  ") + time);
+                if (!paused) text.setSpan(new android.text.style.ForegroundColorSpan(0xffff4955), 0, 3, 0);
+                msRecordingTimer.setTextColor(0xffd4af37);
+                msRecordingTimer.setText(text);
+            } else if (streaming) {
+                msRecordingTimer.setTextColor(0xffff4955);
+                msRecordingTimer.setText(R.string.live);
             }
             handler.postDelayed(this, 250);
         }
@@ -523,6 +585,21 @@ public class Camera2Fragment extends Fragment
         FloatingActionButton settingsButton = activity.findViewById(R.id.settingsButton);
         settingsButton.setOnClickListener(this);
 
+        tools = activity.findViewById(R.id.ms_tools);
+        toggle = activity.findViewById(R.id.ms_tools_toggle);
+        info = activity.findViewById(R.id.infoOverlay);
+        modes = activity.findViewById(R.id.ms_modes);
+        toggle.setOnClickListener(v -> {
+            boolean show = tools.getVisibility() != View.VISIBLE;
+            toolsUntil = show ? android.os.SystemClock.elapsedRealtime() + 5000 : 0;
+            tools.setVisibility(show ? View.VISIBLE : View.GONE);
+        });
+        activity.findViewById(R.id.mode_photo).setOnClickListener(v -> selectMode(CaptureMode.PHOTO));
+        activity.findViewById(R.id.mode_video).setOnClickListener(v -> selectMode(CaptureMode.VIDEO));
+        activity.findViewById(R.id.mode_live).setOnClickListener(v -> selectMode(CaptureMode.LIVE));
+        activity.findViewById(R.id.mode_more).setOnClickListener(v -> LensReport.show(activity));
+        renderControls(busy);
+
         popupMenu = new PopupMenu(activity, videoSourceButton);
         popupMenu.getMenuInflater().inflate(R.menu.popup_menu, popupMenu.getMenu());
         popupMenu.setOnMenuItemClickListener(this);
@@ -552,7 +629,18 @@ public class Camera2Fragment extends Fragment
             tvLocationFix.setTextColor(Color.RED);
             tvTakServer.setText(R.string.no);
             tvTakServer.setTextColor(Color.RED);
-            camera_service.startStream();
+            camera_service.startStream(mode);
+            if (!camera_service.getStream().isRecording() && !camera_service.getStream().isStreaming()) {
+                activity.unbindService(this);
+                service_bound = false;
+                unlockScreenOrientation();
+                renderControls(false);
+                setPreviewSurfaceSecure(false);
+                screenCaptureOverlay.setVisibility(View.GONE);
+                openGlView.setVisibility(View.VISIBLE);
+                return;
+            }
+            renderControls(true);
             setZoomRange();
             if (Preferences.VIDEO_SOURCE_SCREEN.equals(videoSource) && camera_service.hasScreenCapture()) {
                 setPreviewSurfaceSecure(true);
@@ -600,17 +688,21 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onClick(View v) {
         int id = v.getId();
+        if (camera_service == null && id != R.id.settingsButton) {
+            Toast.makeText(activity, R.string.service_wait, Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (id == R.id.b_start_stop) {
             if (!service_bound) {
                 String videoSource = pref.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT);
                 if (videoSource != null && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) {
-                        Toast.makeText(activity, "Screen streaming requires Android 5.0 or higher", Toast.LENGTH_LONG).show();
+                        Toast.makeText(activity, R.string.screen_version, Toast.LENGTH_LONG).show();
                         return;
                     }
 
                     if (camera_service == null) {
-                        Toast.makeText(activity, "Service not ready, please try again", Toast.LENGTH_LONG).show();
+                        Toast.makeText(activity, R.string.service_wait, Toast.LENGTH_LONG).show();
                         return;
                     }
 
@@ -623,7 +715,7 @@ public class Camera2Fragment extends Fragment
                             lockScreenOrientation();
                             screenCaptureLauncher.launch(captureIntent);
                         } else {
-                            Toast.makeText(activity, "Unable to start screen capture", Toast.LENGTH_LONG).show();
+                            Toast.makeText(activity, R.string.screen_failed, Toast.LENGTH_LONG).show();
                             bStartStop.setImageResource(R.drawable.ic_record);
                             unlockScreenOrientation();
                         }
@@ -755,6 +847,7 @@ public class Camera2Fragment extends Fragment
         rootView.addView(newView);
 
         getViews();
+        if (camera_service == null) return;
 
         camera_service.stopPreview();
         if (!camera_service.getStream().isStreaming() && !camera_service.getStream().isRecording()) {
@@ -773,6 +866,9 @@ public class Camera2Fragment extends Fragment
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, @Nullable String s) {
         setStatusState();
 
+        if (Preferences.STREAM_VIDEO.equals(s) || Preferences.RECORD_VIDEO.equals(s)) {
+            if (modes != null) selectMode(preferredMode());
+        }
         Log.d(LOGTAG, "Got pref " + s);
         if (s != null && s.equals(Preferences.VIDEO_SOURCE)) {
             setZoomRange();

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory android:title="Audio Settings">
+    <PreferenceCategory android:title="@string/audio_preferences">
         <SwitchPreference
             android:defaultValue="true"
             android:key="enable_audio"
@@ -31,8 +31,8 @@
         <SwitchPreference
             android:defaultValue="true"
             android:key="stereo"
-            android:title="Stereo"
-            app:summary="Disable for mono"
+            android:title="@string/stereo"
+            app:summary="@string/mono_hint"
             android:dependency="enable_audio" />
         <SwitchPreference
             android:defaultValue="true"

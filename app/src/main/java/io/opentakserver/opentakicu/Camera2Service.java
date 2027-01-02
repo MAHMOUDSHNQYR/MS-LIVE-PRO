@@ -416,7 +416,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         Intent stop = new Intent();
         stop.setAction(STOP_STREAM);
         PendingIntent pendingIntent = PendingIntent.getBroadcast(getApplicationContext(), 1, stop, PendingIntent.FLAG_IMMUTABLE);
-        return new NotificationCompat.Action(R.drawable.stop, getString(R.string.stop_stream), pendingIntent);
+        return new NotificationCompat.Action(R.drawable.stop, getString(getStream().isStreaming() ? R.string.stop_stream : R.string.stop_record), pendingIntent);
     }
 
     public Notification showNotification(String content, boolean silent) {
@@ -440,7 +440,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                 .setOngoing(true)
                 .setSilent(silent)
                 .setStyle(new NotificationCompat.BigTextStyle().bigText(content))
-                .setContentTitle("OpenTAK ICU")
+                .setContentTitle(getString(R.string.app_name))
                 .setSmallIcon(R.mipmap.ic_launcher)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -834,7 +834,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     @Override
     public void onConnectionFailed(@NonNull String reason) {
         Log.e(LOGTAG, "Connection failed: ".concat(reason));
-        stopStream(getString(R.string.connection_failed) + ": " + reason, CONNECTION_FAILED);
+        stopStream(getString(R.string.connection_failed), CONNECTION_FAILED);
     }
 
     @Override
@@ -853,7 +853,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         } else {
             Log.d(LOGTAG, "Not doing adaptive bitrate");
         }
-        Toast.makeText(getApplicationContext(), "Connection success", Toast.LENGTH_SHORT).show();
+        Toast.makeText(getApplicationContext(), R.string.connection_success, Toast.LENGTH_SHORT).show();
     }
 
     @Override
@@ -897,7 +897,7 @@ public class Camera2Service extends Service implements ConnectChecker,
 
             } catch (Exception e) {
                 Log.e(LOGTAG, e.getMessage());
-                Toast.makeText(this, "Failed to open cert: " + e.getMessage(),
+                Toast.makeText(this, R.string.failed_to_open_cert,
                         Toast.LENGTH_SHORT).show();
             }
         } else {
@@ -1261,12 +1261,12 @@ public class Camera2Service extends Service implements ConnectChecker,
                     if (status == RecordController.Status.RESUMED) session.resuming();
                 }
             });
-            if (!stream) showNotification("MS LIVE PRO • REC", true);
+            if (!stream) showNotification(getString(R.string.recording), true);
         } catch (Exception e) {
             Log.e(LOGTAG, "Failed to start recording", e);
             if (getStream().isRecording()) getStream().stopRecord();
             if (!getStream().isStreaming()) closeTicker();
-            Toast.makeText(this, "تعذر بدء التسجيل", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.record_failed, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -1292,8 +1292,17 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     public void startStream() {
+        startStream(CaptureMode.preferred(
+                preferences.getBoolean(Preferences.STREAM_VIDEO, Preferences.STREAM_VIDEO_DEFAULT),
+                preferences.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT)));
+    }
+
+    void startStream(CaptureMode mode) {
+        if (mode == CaptureMode.PHOTO) return;
         Log.d(LOGTAG, "startStream");
         if (!getStream().isStreaming() && !getStream().isRecording()) {
+            stream = mode == CaptureMode.LIVE;
+            record = mode.records(preferences.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT));
             if (protocol.equals("rtsp") && tcp) {
                 RtspStreamClient rtspStreamClient = (RtspStreamClient) getStream().getStreamClient();
                 rtspStreamClient.setProtocol(Protocol.TCP);
@@ -1530,7 +1539,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                     }
                 } catch (NullPointerException | IOException e) {
                     Log.e(LOGTAG, "Failed to save photo: ".concat(e.getMessage()));
-                    showNotification(getString(R.string.saved_photo_failed) + ": " + e.getMessage(), false);
+                    showNotification(getString(R.string.saved_photo_failed), false);
                 }
             });
         });

@@ -184,7 +184,7 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat implemen
                 pref.edit().putString("certificate_temp", null).apply();
                 new File(certFileString).delete();
 
-                showNotification(getString(R.string.failed_to_open_cert), e.getMessage());
+                showNotification(getString(R.string.failed_to_open_cert), getString(R.string.choose_cert));
             }
         } else {
             showNotification(getString(R.string.error), getString(R.string.choose_cert));

@@ -4,7 +4,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:backgroundTint="@color/black"
+    android:background="#071426"
     android:layoutDirection="ltr"
     tools:openDrawer="start"
     android:id="@+id/activity_custom">
@@ -14,7 +14,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        app:layout_constraintGuide_end="168dp" />
+        app:layout_constraintGuide_end="64dp" />
 
     <View
         android:id="@+id/white_color_overlay"
@@ -65,129 +65,16 @@
         app:layout_constraintBottom_toBottomOf="parent" />
 
     <include layout="@layout/ms_record_status"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_margin="6dp"
         app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/infoOverlay"
-        android:layout_width="128dp"
-        android:layout_height="36dp"
-        android:layout_marginEnd="5dp"
-        android:layout_marginTop="5dp"
-
-        android:background="@drawable/bg_rounded_corners"
+    <include layout="@layout/ms_modes"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
-
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:id="@+id/labels"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
-            <TextView
-                android:id="@+id/location_fix"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/location_fix"
-                android:textColor="#F4D477"
-                android:textSize="11sp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-            <TextView
-                android:id="@+id/stream_path"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/stream_path"
-                android:textColor="#F4D477"
-                android:textSize="11sp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/location_fix" />
-            <TextView
-                android:id="@+id/bitrate"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/bitrate"
-                android:textColor="#F4D477"
-                android:textSize="11sp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/stream_path" />
-            <TextView
-                android:id="@+id/recording"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/recording"
-                android:textColor="#F4D477"
-                android:textSize="11sp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/bitrate" />
-            <TextView
-                android:id="@+id/atak_connection"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/tak_server"
-                android:textColor="#F4D477"
-                android:textSize="11sp"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/recording" />
-        </androidx.constraintlayout.widget.ConstraintLayout>
-
-
-        <androidx.constraintlayout.widget.ConstraintLayout
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:layout_marginStart="5dp"
-            app:layout_constraintStart_toEndOf="@+id/labels"
-            app:layout_constraintTop_toTopOf="parent">
-            <TextView
-                android:id="@+id/location_fix_status"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent"
-                android:textColor="#FF00FF00"
-                android:textSize="11sp" />
-            <TextView
-                android:id="@+id/stream_path_name"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/location_fix_status"
-                android:textColor="#F4D477"
-                android:textSize="11sp" />
-            <TextView
-                android:id="@+id/bitrate_value"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/stream_path_name"
-                android:textColor="#F4D477"
-                android:textSize="11sp" />
-            <TextView
-                android:id="@+id/recording_status"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/bitrate_value"
-                android:textColor="#FFFF0000"
-                android:textSize="11sp" />
-            <TextView
-                android:id="@+id/atak_connection_status"
-                android:visibility="gone"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/recording_status"
-                android:textColor="#FFFFFF00"
-                android:textSize="11sp" />
-        </androidx.constraintlayout.widget.ConstraintLayout>
-    </androidx.constraintlayout.widget.ConstraintLayout>
+        app:layout_constraintBottom_toBottomOf="@id/guideline" />
 </androidx.constraintlayout.widget.ConstraintLayout>

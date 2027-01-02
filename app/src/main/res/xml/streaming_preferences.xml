@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory android:title="Server Settings">
+    <PreferenceCategory android:title="@string/server_settings">
         <SwitchPreference
             android:defaultValue="true"
             android:key="stream_video"
@@ -79,7 +79,7 @@
             android:dependency="self_signed_cert" />
         <Preference
             android:key="test_certificate"
-            android:title="Test Certificate"
+            android:title="@string/test_certificate"
             app:summary="@string/test_certificate_description"
             android:dependency="self_signed_cert" />
     </PreferenceCategory>

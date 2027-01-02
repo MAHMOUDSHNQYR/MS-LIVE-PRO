@@ -194,7 +194,7 @@ public class ATAKPreferencesFragment extends PreferenceFragmentCompat implements
 
                 AlertDialog.Builder builder = new AlertDialog.Builder(getActivity());
                 builder.setTitle(getString(R.string.failed_to_open_cert));
-                builder.setMessage(e.getMessage());
+                builder.setMessage(R.string.choose_cert);
                 builder.setPositiveButton(R.string.ok, (dialog, which) -> dialog.dismiss());
                 builder.setNegativeButton(R.string.cancel, (dialog, which) -> dialog.dismiss());
                 builder.create().show();
@@ -251,7 +251,7 @@ public class ATAKPreferencesFragment extends PreferenceFragmentCompat implements
 
                 AlertDialog.Builder builder = new AlertDialog.Builder(getActivity());
                 builder.setTitle(getString(R.string.failed_to_open_cert));
-                builder.setMessage(e.getMessage());
+                builder.setMessage(R.string.choose_cert);
                 builder.setPositiveButton(R.string.ok, (dialog, which) -> dialog.dismiss());
                 builder.setNegativeButton(R.string.cancel, (dialog, which) -> dialog.dismiss());
                 builder.create().show();

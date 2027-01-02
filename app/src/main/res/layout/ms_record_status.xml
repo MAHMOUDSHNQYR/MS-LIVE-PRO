@@ -1,28 +1,69 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center_vertical"
-    android:background="#EB071426"
+    android:orientation="vertical"
+    android:layoutDirection="locale"
     android:elevation="10dp">
-
-    <TextView
-        android:id="@+id/ms_timer"
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#CF071426"
+        android:gravity="center_vertical">
+        <TextView
+            android:id="@+id/ms_timer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="8dp"
+            android:textDirection="ltr"
+            android:fontFamily="monospace"
+            android:textStyle="bold"
+            android:textSize="15sp"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/ms_tools_toggle"
+            style="@style/MsMode"
+            android:text="•••"
+            android:textColor="#D4AF37"
+            android:contentDescription="@string/tools_toggle"
+            android:visibility="gone" />
+        <HorizontalScrollView
+            android:id="@+id/ms_tools"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content">
+                <com.google.android.material.floatingactionbutton.FloatingActionButton
+                    android:id="@+id/flashlight"
+                    style="@style/MsCameraButton"
+                    android:contentDescription="@string/flash"
+                    app:srcCompat="@drawable/flashlight_off" />
+                <com.google.android.material.floatingactionbutton.FloatingActionButton
+                    android:id="@+id/settingsButton"
+                    style="@style/MsCameraButton"
+                    android:contentDescription="@string/action_settings"
+                    app:srcCompat="@drawable/settings" />
+                <com.google.android.material.floatingactionbutton.FloatingActionButton
+                    android:id="@+id/videoSource"
+                    style="@style/MsCameraButton"
+                    android:contentDescription="@string/drawer_title"
+                    app:srcCompat="@drawable/three_dots_vertical" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/infoOverlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:paddingStart="8dp"
-        android:paddingEnd="4dp"
-        android:textSize="14sp"
-        android:fontFamily="monospace"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
-    <TextView
-        android:id="@+id/ms_pause"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center"
-        android:textColor="#F4D477"
-        android:textSize="21sp"
-        android:visibility="gone" />
+        android:background="#C0071426"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp">
+        <TextView android:id="@+id/stream_path_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D4AF37" />
+        <TextView android:id="@+id/bitrate_value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/location_fix_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
+        <TextView android:id="@+id/recording_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
+        <TextView android:id="@+id/atak_connection_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

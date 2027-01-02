@@ -3,55 +3,29 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:gravity="center"
-    android:orientation="vertical"
-    android:background="#071426">
-
-    <io.opentakserver.opentakicu.ZoomDial
-        android:id="@+id/zoom_slider"
-        android:layout_width="match_parent"
-        android:layout_height="48dp" />
-
-    <GridLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:columnCount="@integer/ms_columns">
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/settingsButton"
-            style="@style/MsCameraButton"
-            android:contentDescription="الإعدادات"
-            app:srcCompat="@drawable/settings" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/pictureButton"
-            style="@style/MsCameraButton"
-            android:contentDescription="التقاط صورة"
-            app:srcCompat="@drawable/camera" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/videoSource"
-            style="@style/MsCameraButton"
-            android:contentDescription="المزيد"
-            app:srcCompat="@drawable/three_dots_vertical" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/switch_camera"
-            style="@style/MsCameraButton"
-            android:contentDescription="تبديل الكاميرا"
-            app:srcCompat="@drawable/ic_switch_camera" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/b_start_stop"
-            style="@style/MsCameraButton"
-            android:contentDescription="بدء أو إيقاف"
-            app:srcCompat="@drawable/ic_record"
-            app:backgroundTint="#F4D477"
-            app:tint="#071426" />
-
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
-            android:id="@+id/flashlight"
-            style="@style/MsCameraButton"
-            android:contentDescription="الفلاش"
-            app:srcCompat="@drawable/flashlight_off" />
-    </GridLayout>
+    android:background="#071426"
+    android:layoutDirection="ltr"
+    android:orientation="horizontal">
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/switch_camera"
+        style="@style/MsCameraButton"
+        android:contentDescription="@string/switch_camera_button"
+        app:srcCompat="@drawable/ic_switch_camera" />
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/b_start_stop"
+        style="@style/MsCameraButton"
+        android:contentDescription="@string/start_record"
+        app:srcCompat="@drawable/ic_record" />
+    <TextView
+        android:id="@+id/ms_pause"
+        style="@style/MsMode"
+        android:layout_width="56dp"
+        android:textColor="#D4AF37"
+        android:textSize="22sp"
+        android:visibility="gone" />
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/pictureButton"
+        style="@style/MsCameraButton"
+        android:contentDescription="@string/take_photo"
+        app:srcCompat="@drawable/camera" />
 </LinearLayout>

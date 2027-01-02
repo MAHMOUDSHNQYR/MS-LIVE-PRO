@@ -113,7 +113,7 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
                 preferences.edit().putString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT).apply();
                 flashlight.setImageResource(R.drawable.flashlight_off);
             } else {
-                Toast.makeText(context, "Can't switch video sources while streaming or recording", Toast.LENGTH_LONG).show();
+                Toast.makeText(context, R.string.source_locked, Toast.LENGTH_LONG).show();
             }
 
             return true;
@@ -124,7 +124,7 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
                 preferences.edit().putString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_USB).apply();
                 flashlight.setImageResource(R.drawable.flashlight_off);
             } else {
-                Toast.makeText(context, "Can't switch video sources while streaming or recording", Toast.LENGTH_LONG).show();
+                Toast.makeText(context, R.string.source_locked, Toast.LENGTH_LONG).show();
             }
 
             return true;
@@ -136,10 +136,10 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
                     preferences.edit().putString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_SCREEN).apply();
                     flashlight.setImageResource(R.drawable.flashlight_off);
                 } else {
-                    Toast.makeText(context, "Screen streaming requires Android 5.0 or higher", Toast.LENGTH_LONG).show();
+                    Toast.makeText(context, R.string.screen_version, Toast.LENGTH_LONG).show();
                 }
             } else {
-                Toast.makeText(context, "Can't switch video sources while streaming or recording", Toast.LENGTH_LONG).show();
+                Toast.makeText(context, R.string.source_locked, Toast.LENGTH_LONG).show();
             }
 
             return true;
@@ -147,14 +147,14 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
 
         if (item == R.id.exit) {
             AlertDialog.Builder builder = new AlertDialog.Builder(context);
-            builder.setMessage("Do you want to exit?");
-            builder.setTitle("Exit?");
+            builder.setMessage(R.string.exit_confirm);
+            builder.setTitle(R.string.exit);
             builder.setCancelable(false);
-            builder.setPositiveButton("Yes", (dialog, which) -> {
+            builder.setPositiveButton(R.string.yes, (dialog, which) -> {
                 context.sendBroadcast(new Intent(Camera2Service.EXIT_APP));
             });
 
-            builder.setNegativeButton("No", (dialog, which) -> {
+            builder.setNegativeButton(R.string.no, (dialog, which) -> {
                 dialog.cancel();
             });
 

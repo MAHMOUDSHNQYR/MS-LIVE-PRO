@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
-    <PreferenceCategory android:title="Video Settings">
+    <PreferenceCategory android:title="@string/video_preferences">
         <ListPreference
             android:key="video_source"
             android:title="@string/video_source"
@@ -45,11 +45,11 @@
             android:title="@string/record_video" />
         <EditTextPreference
             android:key="ms_ticker"
-            android:title="نص الشريط الإعلاني"
-            android:dialogMessage="يظهر في البث والتسجيل. اتركه فارغًا لإخفائه."
+            android:title="@string/ticker_title"
+            android:dialogMessage="@string/ticker_help"
             app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>
-    <PreferenceCategory android:title="USB Camera Settings">
+    <PreferenceCategory android:title="@string/usb_settings">
         <EditTextPreference
             android:key="usb_width"
             app:useSimpleSummaryProvider="true"
@@ -63,7 +63,7 @@
             android:title="@string/usb_height"
             android:inputType="number" />
     </PreferenceCategory>
-    <PreferenceCategory android:title="Filter Settings">
+    <PreferenceCategory android:title="@string/filter_settings">
         <SwitchPreference
             android:defaultValue="false"
             android:key="text_overlay"
