@@ -32,10 +32,11 @@ public final class ZoomDial extends View {
     void setListener(Listener listener) { this.listener = listener; }
 
     void range(float min, float max, float current) {
-        removeCallbacks(slide);
+        cancelMotion();
         scale = new ZoomScale(min, max);
         setVisibility(scale.max > scale.min ? VISIBLE : GONE);
         setValue(current);
+        target = scale.fraction(value);
         resize(false);
     }
 
@@ -71,23 +72,65 @@ public final class ZoomDial extends View {
     }
 
     private float target;
-    private final Runnable slide = new Runnable() {
-        @Override public void run() {
-            float gap = target - scale.fraction(value);
-            boolean finish = Math.abs(gap) < .002f;
-            setValue(scale.ratio(finish ? target : target - gap * .66f));
-            if (listener != null) listener.zoom(value);
-            if (!finish) postOnAnimation(this);
+    private boolean cinematic;
+    void setCinematic(boolean enabled) { cinematic = enabled; }
+
+    static float nextFraction(float from, float target, boolean cinema) {
+        float gap = target - from;
+        if (Math.abs(gap) < .002f) return target;
+        float limit = cinema ? .015f : .04f;
+        return from + Math.copySign(Math.min(limit, Math.abs(gap) * (cinema ? .19f : .33f)), gap);
+    }
+    private boolean scheduled;
+    private float span;
+
+    // Both gestures write to one target. At most one camera update per display frame.
+    boolean pinch(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (event.getPointerCount() < 2 || action == MotionEvent.ACTION_CANCEL
+                || action == MotionEvent.ACTION_POINTER_UP) {
+            span = 0;
+            return false;
         }
-    };
+        float next = (float) Math.hypot(event.getX(0) - event.getX(1), event.getY(0) - event.getY(1));
+        if (span > 0 && next > 0 && action == MotionEvent.ACTION_MOVE) {
+            request(scale.fraction(scale.ratio(target) * next / span));
+        } else target = scale.fraction(value);
+        span = next;
+        return true;
+    }
+
+    void request(float fraction) {
+        target = Math.max(0, Math.min(1, fraction));
+        if (scheduled || scale.max == scale.min) return;
+        scheduled = true;
+        postOnAnimation(slide);
+    }
+
+    void cancelMotion() {
+        removeCallbacks(slide);
+        scheduled = false;
+        span = 0;
+        target = scale.fraction(value);
+    }
+
+    void advance() {
+        scheduled = false;
+        float from = scale.fraction(value);
+        float next = nextFraction(from, target, cinematic);
+        boolean finish = next == target;
+        setValue(scale.ratio(next));
+        if (listener != null) listener.zoom(value);
+        if (!finish) request(target);
+    }
+
+    private final Runnable slide = this::advance;
 
     private void drag(float x, float y) {
         float angle = side
                 ? (float) Math.atan2(Math.max(0, getWidth() - x), y - getHeight() / 2f)
                 : (float) Math.atan2(Math.max(0, getHeight() - y), getWidth() / 2f - x);
-        target = angle / (float) Math.PI;
-        removeCallbacks(slide);
-        slide.run();
+        request(angle / (float) Math.PI);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
@@ -114,6 +157,7 @@ public final class ZoomDial extends View {
                 setPressed(false);
                 break;
             case MotionEvent.ACTION_CANCEL:
+                cancelMotion();
                 setPressed(false);
                 resize(false);
                 break;
@@ -123,7 +167,7 @@ public final class ZoomDial extends View {
 
     @Override protected void onDetachedFromWindow() {
         removeCallbacks(collapse);
-        removeCallbacks(slide);
+        cancelMotion();
         super.onDetachedFromWindow();
     }
 

@@ -313,4 +313,19 @@
     <string name="ms_secret_failed">تعذّرت حماية مفتاح البث. لم تُحفظ التغييرات.</string>
     <string name="ms_host_only">أدخل اسم الخادم فقط. ضع مفتاح البث في حقل المسار المحمي.</string>
     <string name="ms_horizon_unavailable">تثبيت الأفق غير متاح. اختر دقة 16:9 على هاتف يدعم مستشعر الجاذبية.</string>
+    <string name="ms_recitation">صوت التلاوة الطبيعي</string>
+    <string name="ms_recitation_summary">أحادي · AAC ‏128 كيلوبت/ث · 44100 هرتز · دون إلغاء الصدى أو خفض الضوضاء</string>
+    <string name="ms_stabilize">تثبيت الفيديو</string>
+    <string name="ms_stabilize_summary">بصري أو إلكتروني حسب العدسة. الأولوية لتثبيت الأفق.</string>
+    <string name="ms_mux_error">تعذّر حفظ بعض عينات ملف الفيديو. راجع التسجيل.</string>
+    <string name="ms_no_stabilize">التثبيت غير متاح لهذه الكاميرا</string>
+    <string name="ms_controls_error">تعذّر تطبيق إعدادات التصوير</string>
+    <string name="ms_fallback">وضع التصوير المختار غير متاح. العودة إلى الصورة العادية.</string>
+    <string name="ms_cinematic_summary">تقريب سلس وتثبيت وتركيز مستمر وألوان وتعريض تلقائيان حسب دعم العدسة. يُستخدم صوت التلاوة الطبيعي عند تشغيل الميكروفون.</string>
+    <string name="ms_intro_pick">اختيار صورة أفقية للمقدمة</string>
+    <string name="ms_intro">مقدمة البث · 10 ثوانٍ</string>
+    <string name="ms_intro_summary">تبدأ عند عرض الصورة وتشمل وقت الاتصال. يظل الميكروفون مباشرًا وتظهر المقدمة في التسجيل المتزامن.</string>
+    <string name="ms_intro_error">تعذّر تحميل المقدمة. اختر صورة أفقية.</string>
+    <string name="ms_concurrent">مجموعات الكاميرات المتزامنة</string>
+    <string name="ms_boost">تعزيز الإضاءة المنخفضة</string>
 </resources>

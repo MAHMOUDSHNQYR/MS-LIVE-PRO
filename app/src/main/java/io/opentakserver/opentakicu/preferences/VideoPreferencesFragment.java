@@ -30,6 +30,7 @@ import java.util.ArrayList;
 
 import androidx.preference.PreferenceManager;
 import io.opentakserver.opentakicu.R;
+import io.opentakserver.opentakicu.IntroCard;
 import io.opentakserver.opentakicu.contants.Preferences;
 
 import static io.opentakserver.opentakicu.preferences.ATAKPreferencesFragment.copy;
@@ -41,6 +42,32 @@ public class VideoPreferencesFragment extends PreferenceFragmentCompat implement
     private RtspCamera2 rtspCamera2;
     private SharedPreferences prefs;
     private ActivityResultLauncher chromaBgFileBrowserLauncher;
+    private final ActivityResultLauncher<String> introPicker = registerForActivityResult(
+            new ActivityResultContracts.GetContent(), uri -> {
+                if (uri == null || !isAdded()) return;
+                android.content.Context context = requireContext().getApplicationContext();
+                findPreference("ms_intro_picker").setEnabled(false);
+                new Thread(() -> {
+                    boolean saved;
+                    try {
+                        IntroCard.importImage(context, uri);
+                        saved = true;
+                    } catch (Exception unavailable) {
+                        saved = false;
+                    }
+                    boolean success = saved;
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (!isAdded() || getView() == null) return;
+                        findPreference("ms_intro_picker").setEnabled(true);
+                        if (success) {
+                            androidx.preference.SwitchPreference intro = findPreference("ms_intro");
+                            intro.setEnabled(true);
+                            intro.setChecked(true);
+                        } else android.widget.Toast.makeText(context, R.string.ms_intro_error,
+                                android.widget.Toast.LENGTH_LONG).show();
+                    });
+                }, "MS-intro-import").start();
+            });
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -94,6 +121,7 @@ public class VideoPreferencesFragment extends PreferenceFragmentCompat implement
         setVideoCodecs();
 
         for (Size res : rtspCamera2.getResolutionsBack()) {
+            if (res.getWidth() * 9 != res.getHeight() * 16) { x++; continue; }
             resolutionsList.add(res.getWidth() + " x " + res.getHeight());
             resolutionsInts.add(String.valueOf(x));
             x++;
@@ -101,6 +129,9 @@ public class VideoPreferencesFragment extends PreferenceFragmentCompat implement
 
         resolutions.setEntries(resolutionsList.toArray(new CharSequence[resolutionsList.size()]));
         resolutions.setEntryValues(resolutionsInts.toArray(new CharSequence[resolutionsInts.size()]));
+
+        int hd = resolutionsList.indexOf("1280 x 720");
+        if (hd >= 0 && !resolutionsInts.contains(resolutions.getValue())) resolutions.setValueIndex(hd);
 
         // The screen source is chosen outside this list, so show it explicitly instead of "Not set"
         ListPreference videoSource = findPreference(Preferences.VIDEO_SOURCE);
@@ -115,23 +146,12 @@ public class VideoPreferencesFragment extends PreferenceFragmentCompat implement
             });
         }
 
-        String video_source = prefs.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT);
-        if (video_source.equals(Preferences.VIDEO_SOURCE_USB)) {
-            findPreference(Preferences.USB_WIDTH).setEnabled(true);
-            findPreference(Preferences.USB_HEIGHT).setEnabled(true);
-            findPreference(Preferences.VIDEO_RESOLUTION).setEnabled(false);
-        } else if (video_source.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
-            // Screen streaming uses the device's display resolution; make both camera and USB resolution fields read-only.
-            findPreference(Preferences.USB_WIDTH).setEnabled(false);
-            findPreference(Preferences.USB_HEIGHT).setEnabled(false);
-            findPreference(Preferences.VIDEO_RESOLUTION).setEnabled(false);
-        } else {
-            // Default camera2 source
-            findPreference(Preferences.USB_WIDTH).setEnabled(false);
-            findPreference(Preferences.USB_HEIGHT).setEnabled(false);
-            findPreference(Preferences.VIDEO_RESOLUTION).setEnabled(true);
-        }
+        updateAvailability();
 
+        findPreference("ms_intro_picker").setOnPreferenceClickListener(pref -> {
+            introPicker.launch("image/*");
+            return true;
+        });
         findPreference(Preferences.CHROMA_KEY_BACKGROUND).setOnPreferenceClickListener(this);
     }
 
@@ -151,9 +171,24 @@ public class VideoPreferencesFragment extends PreferenceFragmentCompat implement
         video_codecs.setEntryValues(codecs.toArray(new CharSequence[codecs.size()]));
     }
 
+    @Override public void onDestroy() {
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
+        super.onDestroy();
+    }
+
     @Override
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, @Nullable String s) {
+        if (isAdded() && getView() != null) updateAvailability();
+    }
+
+    private void updateAvailability() {
         String video_source = prefs.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT);
+        boolean phone = Preferences.VIDEO_SOURCE_DEFAULT.equals(video_source);
+        findPreference("ms_intro_picker").setEnabled(phone);
+        findPreference("ms_intro").setEnabled(phone && IntroCard.available(requireContext()));
+        findPreference("ms_cinematic").setEnabled(phone);
+        findPreference("ms_stabilize").setEnabled(phone && !prefs.getBoolean("ms_cinematic", false)
+                && !prefs.getBoolean("ms_horizon", false));
         if (video_source.equals(Preferences.VIDEO_SOURCE_USB)) {
             findPreference(Preferences.USB_WIDTH).setEnabled(true);
             findPreference(Preferences.USB_HEIGHT).setEnabled(true);

@@ -49,6 +49,14 @@ final class LensReport {
         CameraManager manager = context.getSystemService(CameraManager.class);
         StringBuilder out = new StringBuilder(context.getString(R.string.lens_note));
         try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    out.append("\n").append(context.getString(R.string.ms_concurrent))
+                            .append(" · ").append(manager.getConcurrentCameraIds());
+                } catch (Exception unavailable) {
+                    out.append("\n").append(context.getString(R.string.lens_error));
+                }
+            }
             for (String id : manager.getCameraIdList()) {
                 try {
                     CameraCharacteristics c = manager.getCameraCharacteristics(id);
@@ -69,6 +77,21 @@ final class LensReport {
                     android.hardware.camera2.params.StreamConfigurationMap map =
                             c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                     StringBuilder formats = new StringBuilder();
+                    formats.append("\nOIS · ").append(supported(context, CinematicProfile.has(
+                            c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION),
+                            CameraCharacteristics.LENS_OPTICAL_STABILIZATION_MODE_ON)));
+                    formats.append("   EIS · ").append(supported(context, CinematicProfile.has(
+                            c.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),
+                            CameraCharacteristics.CONTROL_VIDEO_STABILIZATION_MODE_ON)));
+                    formats.append("\n").append(context.getString(R.string.ms_boost)).append(" · ")
+                            .append(supported(context, Build.VERSION.SDK_INT >= 35 && CinematicProfile.has(
+                                    c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_MODES),
+                                    CameraCharacteristics.CONTROL_AE_MODE_ON_LOW_LIGHT_BOOST_BRIGHTNESS_PRIORITY)));
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        android.util.Range<Float> range = c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+                        if (range != null) formats.append("\n").append(range.getLower()).append("× – ")
+                                .append(range.getUpper()).append("×");
+                    }
                     if (Build.VERSION.SDK_INT >= 28 && capabilities != null && Arrays.stream(capabilities)
                             .anyMatch(v -> v == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)) {
                         formats.append("\n").append(context.getString(R.string.logical, c.getPhysicalCameraIds().toString()));

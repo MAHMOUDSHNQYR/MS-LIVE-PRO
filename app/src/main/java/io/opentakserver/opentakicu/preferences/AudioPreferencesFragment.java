@@ -108,6 +108,22 @@ public class AudioPreferencesFragment extends PreferenceFragmentCompat implement
             stereo.setEnabled(false);
             stereo.setChecked(false);
         }
+        SwitchPreference natural = findPreference("ms_recitation");
+        boolean cinema = prefs.getBoolean("ms_cinematic", false) && Preferences.VIDEO_SOURCE_DEFAULT.equals(
+                prefs.getString(Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT));
+        natural.setEnabled(!cinema);
+        if (cinema) natural.setSummary(R.string.ms_cinematic_summary);
+        showCustom(!cinema && !natural.isChecked());
+        natural.setOnPreferenceChangeListener((pref, value) -> {
+            showCustom(!Boolean.TRUE.equals(value));
+            return true;
+        });
+    }
+
+    private void showCustom(boolean visible) {
+        for (String key : new String[]{Preferences.AUDIO_BITRATE, Preferences.AUDIO_SAMPLE_RATE,
+                Preferences.AUDIO_CODEC, Preferences.STEREO_AUDIO, Preferences.AUDIO_ECHO_CANCEL,
+                Preferences.AUDIO_NOISE_REDUCTION}) findPreference(key).setVisible(visible);
     }
 
     @Override

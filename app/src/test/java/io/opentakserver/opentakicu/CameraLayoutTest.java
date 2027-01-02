@@ -97,12 +97,14 @@ public class CameraLayoutTest {
             float x = land ? dial.right - 30 : dial.centerX() - 90;
             float y = land ? dial.centerY() + 68 : dial.bottom - 35;
             touch(root, MotionEvent.ACTION_DOWN, x, y);
+            zoom.advance();
             float first = ratio[0];
             assertTrue(first >= .6f);
             x = land ? x : dial.centerX() + 90;
             y = land ? dial.centerY() - 68 : y;
             touch(root, MotionEvent.ACTION_MOVE, x, y);
             touch(root, MotionEvent.ACTION_UP, x, y);
+            zoom.advance();
             assertTrue(ratio[0] > first && ratio[0] <= 20);
             zoom.performClick();
         }
@@ -126,6 +128,7 @@ public class CameraLayoutTest {
         measure(root,568,280);
         assertFalse(Rect.intersects(bounds(root,R.id.photo_capture), bounds(root,R.id.photo_flip)));
         assertTrue(bounds(root,R.id.still_preview).contains(bounds(root,R.id.pro_panel)));
+        assertEquals("content://media/external_primary/images/media", PhotoStore.collection().toString());
         android.content.ContentValues jpeg = PhotoStore.jpeg("MS_1.jpg");
         assertEquals("image/jpeg", jpeg.getAsString(android.provider.MediaStore.Images.Media.MIME_TYPE));
         assertEquals("DCIM/MS LIVE PRO/", jpeg.getAsString(android.provider.MediaStore.Images.Media.RELATIVE_PATH));

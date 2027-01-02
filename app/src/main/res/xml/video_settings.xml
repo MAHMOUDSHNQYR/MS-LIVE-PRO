@@ -2,8 +2,15 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory android:title="@string/video_preferences">
+        <SwitchPreference android:key="ms_cinematic" android:defaultValue="false"
+            android:title="MS Cinematic Pro" android:summary="@string/ms_cinematic_summary" />
         <SwitchPreference android:key="ms_horizon" android:defaultValue="false"
             android:title="@string/ms_horizon" />
+        <SwitchPreference android:key="ms_stabilize" android:defaultValue="false"
+            android:title="@string/ms_stabilize" android:summary="@string/ms_stabilize_summary" />
+        <Preference android:key="ms_intro_picker" android:title="@string/ms_intro_pick" />
+        <SwitchPreference android:key="ms_intro" android:defaultValue="false"
+            android:title="@string/ms_intro" android:summary="@string/ms_intro_summary" />
         <ListPreference
             android:key="video_source"
             android:title="@string/video_source"
@@ -18,7 +25,7 @@
             android:entryValues="@array/bitrates">
         </ListPreference>
         <EditTextPreference
-            android:defaultValue="1000"
+            android:defaultValue="2000"
             android:inputType="number"
             android:key="bitrate"
             app:useSimpleSummaryProvider="true"

@@ -81,6 +81,7 @@ public class Camera2Fragment extends Fragment
     private FloatingActionButton videoSourceButton;
     private FloatingActionButton switchCameraButton;
     private ZoomDial zoomSlider;
+    private boolean pinching;
 
     private boolean service_bound = false;
     private boolean awaitingScreenCapturePermission = false;
@@ -110,7 +111,9 @@ public class Camera2Fragment extends Fragment
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceBundle) {
         Log.d(LOGTAG, "onCreateView");
-        return inflater.inflate(R.layout.camera2_fragment, container, false);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(requireContext());
+        inflater.inflate(R.layout.camera2_fragment, root, true);
+        return root;
     }
 
     @Override
@@ -451,6 +454,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onResume() {
         super.onResume();
+        zoomSlider.setCinematic(CinematicProfile.enabled(pref));
         if (camera_service != null && camera_service.inPhotoSession()) camera_service.leavePhotoSession();
         handler.removeCallbacks(msTimerTick);
         handler.post(msTimerTick);
@@ -545,6 +549,7 @@ public class Camera2Fragment extends Fragment
                 !active && mode == CaptureMode.PHOTO ? 0xff071426 : 0xffd4af37));
     }
 
+    private long clipUntil;
     private final Runnable msTimerTick = new Runnable() {
         @Override public void run() {
             boolean recording = camera_service != null && camera_service.getStream().isRecording();
@@ -563,14 +568,19 @@ public class Camera2Fragment extends Fragment
             msRecordingTimer.setVisibility(busy ? View.VISIBLE : View.GONE);
             String status = "";
             int peak = busy ? camera_service.meter.read() : -1;
+            if (busy) camera_service.followDisplay();
             if (busy && camera_service.liveStatus() != 0) status = getString(camera_service.liveStatus());
+            long now = android.os.SystemClock.elapsedRealtime();
+            if (!busy) clipUntil = 0;
+            if (peak >= 32760) clipUntil = now + 1500;
             if (peak >= 0) {
                 int db = (int) Math.round(20 * Math.log10(Math.max(1, peak) / 32768.0));
-                status += "  " + (peak >= 32760 ? getString(R.string.ms_clip) : db + " dBFS");
+                status += "  " + (peak == 0 ? "−∞" : Integer.toString(db)) + " dBFS";
+                if (now < clipUntil) status += " " + getString(R.string.ms_clip);
             }
             signal.setText(status);
             signal.setVisibility(status.isEmpty() ? View.GONE : View.VISIBLE);
-            signal.setTextColor(peak >= 32760 ? 0xffff4955 : 0xffd4af37);
+            signal.setTextColor(now < clipUntil ? 0xffff4955 : peak >= 29204 ? 0xffff9933 : 0xffd4af37);
             if (recording) {
                 boolean paused = camera_service.isMsRecordingPaused();
                 msPauseButton.setEnabled(camera_service.canPause());
@@ -617,6 +627,7 @@ public class Camera2Fragment extends Fragment
         videoSourceButton.setOnClickListener(this);
 
         zoomSlider = activity.findViewById(R.id.zoom_slider);
+        zoomSlider.setCinematic(CinematicProfile.enabled(pref));
         zoomSlider.setListener(value -> {
             if (camera_service != null && camera_service.getStream().getVideoSource() instanceof Camera2Source) {
                 ((Camera2Source) camera_service.getStream().getVideoSource()).setZoom(value);
@@ -719,6 +730,11 @@ public class Camera2Fragment extends Fragment
     };
 
     private void lockScreenOrientation() {
+        if (Preferences.VIDEO_SOURCE_DEFAULT.equals(pref.getString(
+                Preferences.VIDEO_SOURCE, Preferences.VIDEO_SOURCE_DEFAULT))) {
+            unlockScreenOrientation();
+            return;
+        }
         int orientation;
         switch (CameraHelper.getCameraOrientation(activity)) {
             case 90:
@@ -822,6 +838,7 @@ public class Camera2Fragment extends Fragment
                 }
             }
         } else if (id == R.id.switch_camera) {
+            zoomSlider.cancelMotion();
             camera_service.switchCamera();
             setZoomRange();
             flashlight.setImageResource(R.drawable.flashlight_off);
@@ -859,16 +876,11 @@ public class Camera2Fragment extends Fragment
 
     @Override
     public boolean onTouch(View view, MotionEvent motionEvent) {
-        int action = motionEvent.getAction();
-
-        if (motionEvent.getPointerCount() > 1) {
-            if (action == MotionEvent.ACTION_MOVE && camera_service != null) {
-                camera_service.setZoom(motionEvent);
-                zoomSlider.setValue(camera_service.getZoom());
-            }
-        } else if (action == MotionEvent.ACTION_DOWN && camera_service != null) {
+        int action = motionEvent.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) pinching = false;
+        if (zoomSlider.pinch(motionEvent)) pinching = true;
+        if (!pinching && action == MotionEvent.ACTION_UP && camera_service != null)
             camera_service.tapToFocus(motionEvent);
-        }
         return true;
     }
 
@@ -901,26 +913,27 @@ public class Camera2Fragment extends Fragment
         super.onConfigurationChanged(newConfig);
         Log.d(LOGTAG, "onConfig " + newConfig.orientation);
 
-        LayoutInflater inflater = (LayoutInflater) requireContext().getSystemService(Context.LAYOUT_INFLATER_SERVICE);
-        View newView = inflater.inflate(R.layout.camera2_fragment, null);
-        ViewGroup rootView = (ViewGroup) requireView();
-        rootView.removeAllViews();
-        rootView.addView(newView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-
+        if (getView() == null) return;
+        boolean active = camera_service != null && (camera_service.getStream().isStreaming()
+                || camera_service.getStream().isRecording());
+        openGlView.getHolder().removeCallback(this);
+        if (camera_service != null) camera_service.stopPreview();
+        ViewGroup root = (ViewGroup) requireView();
+        root.removeAllViews();
+        getLayoutInflater().inflate(R.layout.camera2_fragment, root, true);
         getViews();
         if (camera_service == null || camera_service.inPhotoSession()) return;
-
-        camera_service.stopPreview();
-        if (!camera_service.getStream().isStreaming() && !camera_service.getStream().isRecording()) {
+        if (active) {
+            camera_service.followDisplay();
+        } else {
             camera_service.prepareEncoders();
+            if (popupMenuHandler != null) {
+                popupMenuHandler.stopClock();
+                popupMenuHandler.toggleText();
+            }
         }
         camera_service.startPreview(openGlView);
         setZoomRange();
-
-        //When the screen rotates, the timestamp text will disappear but the clock runnable will still run.
-        //This stops the clock if it's running and shows the text again if it's enabled.
-        popupMenuHandler.stopClock();
-        popupMenuHandler.toggleText();
     }
 
     @Override

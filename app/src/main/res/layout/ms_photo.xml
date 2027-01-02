@@ -29,12 +29,16 @@
         android:id="@+id/still_preview"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
-    <HorizontalScrollView android:id="@+id/pro_panel"
+    <io.opentakserver.opentakicu.ZoomDial
+        android:id="@+id/photo_zoom" android:layout_width="match_parent"
+        android:layout_height="48dp" android:layout_gravity="bottom|center_horizontal"
+        android:visibility="gone" />
+    <FrameLayout android:id="@+id/pro_panel"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:background="#DC071426" android:visibility="gone" android:layout_gravity="bottom">
-        <LinearLayout android:id="@+id/pro_rows" android:layout_width="wrap_content"
+        <LinearLayout android:id="@+id/pro_rows" android:layout_width="match_parent"
             android:layout_height="wrap_content" />
-    </HorizontalScrollView>
+    </FrameLayout>
     </FrameLayout>
 
     <LinearLayout

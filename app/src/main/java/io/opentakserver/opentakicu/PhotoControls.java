@@ -72,9 +72,11 @@ final class PhotoControls {
         TextView button = new TextView(rows.getContext());
         button.setText(text);
         button.setTextColor(0xffd4af37);
-        int pad = Math.round(14 * rows.getResources().getDisplayMetrics().density);
-        button.setPadding(pad, pad, pad, pad);
-        rows.addView(button);
+        int height = Math.round(52 * rows.getResources().getDisplayMetrics().density);
+        button.setGravity(android.view.Gravity.CENTER);
+        button.setMaxLines(2);
+        button.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        rows.addView(button, new LinearLayout.LayoutParams(0, height, 1));
         return button;
     }
 
@@ -83,7 +85,7 @@ final class PhotoControls {
         if (values.isEmpty()) return;
         int index = values.indexOf(selected);
         String auto = rows.getContext().getString(R.string.photo_auto);
-        TextView button = chip(rows, title + " " + (index < 0 ? auto : labels.get(index)));
+        TextView button = chip(rows, title + "\n" + (index < 0 ? auto : labels.get(index)));
         button.setOnClickListener(v -> {
             PopupMenu popup = new PopupMenu(v.getContext(), v);
             popup.getMenu().add(0, 0, 0, auto);

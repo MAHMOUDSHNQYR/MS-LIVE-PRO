@@ -10,6 +10,12 @@ import java.io.IOException;
 import java.io.OutputStream;
 
 final class PhotoStore {
+    static Uri collection() {
+        return Build.VERSION.SDK_INT >= 29
+                ? Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                : Media.EXTERNAL_CONTENT_URI;
+    }
+
     static ContentValues jpeg(String name) {
         ContentValues values = new ContentValues();
         values.put(Media.DISPLAY_NAME, name);
@@ -23,7 +29,7 @@ final class PhotoStore {
         android.content.ContentResolver resolver = context.getContentResolver();
         ContentValues values = jpeg("MS_" + System.currentTimeMillis() + ".jpg");
         if (Build.VERSION.SDK_INT >= 29) values.put(Media.IS_PENDING, 1);
-        Uri uri = resolver.insert(Media.EXTERNAL_CONTENT_URI, values);
+        Uri uri = resolver.insert(collection(), values);
         if (uri == null) throw new IOException();
         boolean published = false;
         try {

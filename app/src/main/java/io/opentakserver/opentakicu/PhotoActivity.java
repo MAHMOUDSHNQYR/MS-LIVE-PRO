@@ -6,7 +6,6 @@ import android.hardware.camera2.CaptureRequest;
 import android.media.MediaScannerConnection;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.MediaStore;
 import android.util.Size;
 import android.view.MotionEvent;
 import android.view.View;
@@ -46,6 +45,38 @@ import io.opentakserver.opentakicu.utils.PathUtils;
 public final class PhotoActivity extends AppCompatActivity {
     private Executor main;
     private PreviewView view;
+    private ZoomDial zoom;
+    private boolean pinching;
+    private int binding;
+    private ListenableFuture<Void> zoomRequest;
+    private Float pendingZoom;
+
+    private void zoomTo(float value) {
+        if (camera == null || opening || saving) return;
+        if (zoomRequest != null) {
+            pendingZoom = value;
+            return;
+        }
+        int session = binding;
+        ListenableFuture<Void> sent = camera.getCameraControl().setZoomRatio(value);
+        zoomRequest = sent;
+        sent.addListener(() -> {
+            if (binding != session || sent != zoomRequest) return;
+            zoomRequest = null;
+            Float next = pendingZoom;
+            pendingZoom = null;
+            if (next != null) zoomTo(next);
+            else try { sent.get(); }
+            catch (Exception unsupported) { syncZoom(); }
+        }, main);
+    }
+
+    private void syncZoom() {
+        if (camera == null) return;
+        androidx.camera.core.ZoomState state = camera.getCameraInfo().getZoomState().getValue();
+        if (state != null) zoom.range(state.getMinZoomRatio(), state.getMaxZoomRatio(), state.getZoomRatio());
+    }
+
     private TextView lensLabel, lock, size;
     private View shutter;
     private LinearLayout modes;
@@ -74,6 +105,14 @@ public final class PhotoActivity extends AppCompatActivity {
             return insets;
         });
         view = findViewById(R.id.still_preview);
+        zoom = findViewById(R.id.photo_zoom);
+        zoom.setListener(this::zoomTo);
+        if (getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+            android.widget.FrameLayout.LayoutParams params = (android.widget.FrameLayout.LayoutParams) zoom.getLayoutParams();
+            params.gravity = android.view.Gravity.RIGHT | android.view.Gravity.CENTER_VERTICAL;
+            params.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+            zoom.setLayoutParams(params);
+        }
         view.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         lensLabel = findViewById(R.id.photo_lens);
         size = findViewById(R.id.photo_size);
@@ -94,7 +133,9 @@ public final class PhotoActivity extends AppCompatActivity {
                     (dialog, index) -> bind(lenses.get(index), ExtensionMode.NONE, false)).show();
         });
         view.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP && !locked)
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) pinching = false;
+            if (zoom.pinch(event)) pinching = true;
+            if (event.getActionMasked() == MotionEvent.ACTION_UP && !pinching && !locked)
                 focus(event.getX(), event.getY(), false);
             return true;
         });
@@ -235,6 +276,11 @@ public final class PhotoActivity extends AppCompatActivity {
     }
 
     private void release() {
+        binding++;
+        zoom.cancelMotion();
+        zoom.setVisibility(View.GONE);
+        zoomRequest = null;
+        pendingZoom = null;
         requestId++;
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         if (provider != null && preview != null && capture != null) provider.unbind(preview, capture);
@@ -287,32 +333,46 @@ public final class PhotoActivity extends AppCompatActivity {
                 size.setText(resolution.toString());
             } else size.setText("");
             refreshModes();
-            updateControls();
             Camera bound = camera;
+            int session = binding;
             camera.getCameraInfo().getCameraState().observe(this, state -> {
-                if (camera != bound) return;
+                if (camera != bound || binding != session) return;
                 shutter.setEnabled(!saving && state.getType() == androidx.camera.core.CameraState.Type.OPEN);
-                if (state.getType() == androidx.camera.core.CameraState.Type.OPEN) opening = false;
+                if (state.getType() == androidx.camera.core.CameraState.Type.OPEN) {
+                    opening = false;
+                    syncZoom();
+                    updateControls();
+                }
                 if (state.getError() != null) {
                     opening = false;
-                    if (state.getError().getType() == androidx.camera.core.CameraState.ErrorType.CRITICAL)
-                        message(R.string.photo_error);
+                    if (state.getError().getType() == androidx.camera.core.CameraState.ErrorType.CRITICAL) {
+                        view.post(() -> {
+                            if (session != binding || isFinishing() || isDestroyed() || saving) return;
+                            if (type != ExtensionMode.NONE || previous != null && next != previous) {
+                                message(R.string.ms_fallback);
+                                PhotoLens fallback = previous == null ? next : previous;
+                                release();
+                                lens = null;
+                                bind(fallback, ExtensionMode.NONE, false);
+                            } else message(R.string.photo_error);
+                        });
+                    }
                 }
             });
 
         } catch (RuntimeException incompatible) {
             opening = false;
-            message(R.string.photo_error);
             release();
             if (previous != null && (previous != next || type != ExtensionMode.NONE || manual)) {
+                message(R.string.ms_fallback);
                 lens = null;
                 bind(previous, ExtensionMode.NONE, false);
-            } else finish();
+            } else { message(R.string.photo_error); finish(); }
         }
     }
 
     private void focus(float x, float y, boolean hold) {
-        if (camera == null || saving || controls.manualFocus() || extension != ExtensionMode.NONE) return;
+        if (camera == null || opening || saving || controls.manualFocus() || extension != ExtensionMode.NONE) return;
         MeteringPoint point = view.getMeteringPointFactory().createPoint(x, y);
         FocusMeteringAction.Builder action = new FocusMeteringAction.Builder(point,
                 FocusMeteringAction.FLAG_AF | FocusMeteringAction.FLAG_AE);
@@ -322,10 +382,11 @@ public final class PhotoActivity extends AppCompatActivity {
             return;
         }
         Camera current = camera;
+        int session = binding;
         ListenableFuture<androidx.camera.core.FocusMeteringResult> result =
                 current.getCameraControl().startFocusAndMetering(action.build());
         if (hold) result.addListener(() -> {
-            if (camera != current || isDestroyed()) return;
+            if (camera != current || binding != session || isDestroyed()) return;
             try {
                 locked = result.get().isFocusSuccessful();
             } catch (Exception failed) {
@@ -341,6 +402,9 @@ public final class PhotoActivity extends AppCompatActivity {
 
     private void updateControls() {
         if (camera == null) return;
+        android.widget.FrameLayout.LayoutParams layout = (android.widget.FrameLayout.LayoutParams) zoom.getLayoutParams();
+        layout.bottomMargin = pro ? Math.round(52 * getResources().getDisplayMetrics().density) : 0;
+        zoom.setLayoutParams(layout);
         findViewById(R.id.pro_panel).setVisibility(pro ? View.VISIBLE : View.GONE);
         if (pro) controls.show(findViewById(R.id.pro_rows), this::updateControls);
         Integer afRegions = lens.characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
@@ -368,7 +432,11 @@ public final class PhotoActivity extends AppCompatActivity {
         applied.addListener(() -> {
             if (id != requestId || camera != current || isDestroyed()) return;
             try { applied.get(); }
-            catch (Exception failure) { message(R.string.photo_error); }
+            catch (Exception failure) {
+                if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+                        && !(failure.getCause() instanceof androidx.camera.core.CameraControl.OperationCanceledException))
+                    message(R.string.ms_controls_error);
+            }
         }, main);
     }
 
@@ -378,9 +446,10 @@ public final class PhotoActivity extends AppCompatActivity {
         ImageCapture.OutputFileOptions output;
         File file = new File(PathUtils.getRecordPath(), name);
         if (Build.VERSION.SDK_INT >= 29) {
+            // CameraX handles insert, IS_PENDING and publication for resolver outputs.
             ContentValues values = PhotoStore.jpeg(name);
             output = new ImageCapture.OutputFileOptions.Builder(getContentResolver(),
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values).build();
+                    PhotoStore.collection(), values).build();
         } else {
             File dir = file.getParentFile();
             if (dir == null || (!dir.isDirectory() && !dir.mkdirs())) {
@@ -389,12 +458,18 @@ public final class PhotoActivity extends AppCompatActivity {
             }
             output = new ImageCapture.OutputFileOptions.Builder(file).build();
         }
+        zoom.cancelMotion();
         saving = true;
         findViewById(R.id.pro_panel).setVisibility(View.GONE);
         shutter.setEnabled(false);
         capture.setTargetRotation(view.getDisplay().getRotation());
         capture.takePicture(output, main, new ImageCapture.OnImageSavedCallback() {
             @Override public void onImageSaved(@NonNull ImageCapture.OutputFileResults result) {
+                if (Build.VERSION.SDK_INT >= 29 && (result.getSavedUri() == null
+                        || !"content".equals(result.getSavedUri().getScheme()))) {
+                    done(R.string.saved_photo_failed);
+                    return;
+                }
                 if (Build.VERSION.SDK_INT < 29) MediaScannerConnection.scanFile(getApplicationContext(),
                         new String[]{file.getAbsolutePath()}, null, null);
                 if (!isFinishing() && !isDestroyed() && hasWindowFocus()) {

@@ -6,6 +6,9 @@
             android:defaultValue="true"
             android:key="enable_audio"
             android:title="@string/enable_audio" />
+        <SwitchPreference android:key="ms_recitation" android:defaultValue="false"
+            android:dependency="enable_audio" android:title="@string/ms_recitation"
+            android:summary="@string/ms_recitation_summary" />
         <EditTextPreference
             android:defaultValue="128"
             android:key="audio_bitrate"

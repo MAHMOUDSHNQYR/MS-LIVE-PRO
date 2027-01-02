@@ -322,4 +322,19 @@
     <string name="ms_secret_failed">Cannot protect the stream key. Changes were not saved.</string>
     <string name="ms_host_only">Enter only the host. Use the protected path field for the stream key.</string>
     <string name="ms_horizon_unavailable">Horizon lock unavailable. Select 16:9 on a phone with a gravity sensor.</string>
+    <string name="ms_recitation">Natural recitation</string>
+    <string name="ms_recitation_summary">Mono · AAC 128 kb/s · 44100 Hz · Echo and noise processing off</string>
+    <string name="ms_stabilize">Video stabilization</string>
+    <string name="ms_stabilize_summary">Optical or electronic depending on the lens. Horizon lock takes priority.</string>
+    <string name="ms_mux_error">Some MP4 samples could not be saved. Check the recording.</string>
+    <string name="ms_no_stabilize">Stabilization unavailable for this camera</string>
+    <string name="ms_controls_error">Camera controls could not be applied</string>
+    <string name="ms_fallback">The selected photo mode is unavailable. Returning to photo.</string>
+    <string name="ms_cinematic_summary">Smooth zoom, lens stabilization, continuous focus and automatic color and exposure where supported. Natural recitation audio when the microphone is enabled.</string>
+    <string name="ms_intro_pick">Choose landscape intro image</string>
+    <string name="ms_intro">Live intro · 10 seconds</string>
+    <string name="ms_intro_summary">From the first rendered card, including connection time. Microphone stays live. Also visible in simultaneous recording.</string>
+    <string name="ms_intro_error">Cannot load intro. Choose a landscape image.</string>
+    <string name="ms_concurrent">Concurrent camera groups</string>
+    <string name="ms_boost">Low Light Boost</string>
 </resources>

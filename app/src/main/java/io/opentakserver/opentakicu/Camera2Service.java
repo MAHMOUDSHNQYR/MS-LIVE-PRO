@@ -92,7 +92,6 @@ import com.pedro.library.rtmp.RtmpStream;
 import com.pedro.library.rtsp.RtspStream;
 import com.pedro.library.srt.SrtStream;
 import com.pedro.library.udp.UdpStream;
-import com.pedro.library.util.AndroidMuxerRecordController;
 import com.pedro.library.base.recording.RecordController;
 import android.os.SystemClock;
 import com.pedro.library.util.BitrateAdapter;
@@ -178,6 +177,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     private long last_fix_time = 0;
 
     private OpenGlView openGlView;
+    private boolean reusablePreview;
     private boolean prepareAudio = false;
     private boolean prepareVideo = false;
 
@@ -217,7 +217,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     private boolean settingsChangePending = false;
 
     private File recordingFile;
-    private boolean videoOnlyMp4;
+
     private volatile MsTicker ticker;
     private volatile RecordingClock clock = new RecordingClock();
 
@@ -238,12 +238,36 @@ public class Camera2Service extends Service implements ConnectChecker,
         return clock.elapsed(SystemClock.elapsedRealtime());
     }
 
+    private IntroCard intro;
+
+    private void endIntro() {
+        if (intro != null) intro.close();
+        intro = null;
+    }
+
     private HorizonFilter horizon;
+    private boolean cinematic;
+    private final LensStabilizer stabilizer = new LensStabilizer();
+
+    void followDisplay() {
+        if (horizon != null) horizon.display(CameraHelper.getCameraOrientation(this));
+    }
+
+    private void armStabilizer() { armStabilizer(null); }
+
+    private void armStabilizer(String expectedId) {
+        if (!(getStream().getVideoSource() instanceof Camera2Source)) return;
+        boolean enabled = (cinematic || preferences.getBoolean("ms_stabilize", false))
+                && !(gravity != null && (preparingStreamStart || horizon != null));
+        stabilizer.arm((Camera2Source) getStream().getVideoSource(), getSystemService(CameraManager.class),
+                expectedId, enabled, cinematic, fps, () -> Toast.makeText(this, R.string.ms_no_stabilize, Toast.LENGTH_SHORT).show());
+    }
     private android.hardware.Sensor gravity;
 
     private synchronized void closeTicker() {
+        endIntro();
         if (horizon != null) {
-            sensorManager.unregisterListener(horizon);
+            if (sensorManager != null) sensorManager.unregisterListener(horizon);
             getStream().getGlInterface().removeFilter(horizon);
             horizon = null;
         }
@@ -384,7 +408,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         Log.d(LOGTAG, "GetZoom " + (getStream().getVideoSource() instanceof Camera2Source));
         if (getStream().getVideoSource() instanceof Camera2Source) {
             Camera2Source camera2Source = (Camera2Source) getStream().getVideoSource();
-            Log.d(LOGTAG, "Zoom is " + camera2Source.getZoom());
+            if (camera2Source.getZoom() <= 0f) return 1f;
             if (camera2Source.getZoom() < camera2Source.getZoomRange().getLower() || camera2Source.getZoom() > camera2Source.getZoomRange().getUpper())
                 return camera2Source.getZoomRange().getLower();
 
@@ -528,6 +552,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         if (!getStream().isOnPreview()) {
             Log.d(LOGTAG, "Starting Preview");
             try {
+                if (!getStream().getVideoSource().isRunning()) armStabilizer();
                 getStream().startPreview(openGlView, true);
             } catch (SecurityException e) {
                 Log.e(LOGTAG, "Failed to start preview, MediaProjection is no longer valid", e);
@@ -543,7 +568,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     public void stopPreview() {
         if (getStream().isOnPreview()) {
             Log.d(LOGTAG, "Stopping Preview");
-            getStream().stopPreview();
+            getStream().stopPreview(true);
         }
     }
 
@@ -753,6 +778,7 @@ public class Camera2Service extends Service implements ConnectChecker,
             currentCameraId = next;
             Log.d(LOGTAG, "Switching to camera " + cameraIds.get(currentCameraId));
             try {
+                armStabilizer(cameraIds.get(currentCameraId));
                 camera2Source.openCameraId(cameraIds.get(currentCameraId));
             } catch (RuntimeException unavailable) {
                 Toast.makeText(this, R.string.photo_error, Toast.LENGTH_SHORT).show();
@@ -952,7 +978,7 @@ public class Camera2Service extends Service implements ConnectChecker,
             bitrateAdapter = new BitrateAdapter(bitrate -> {
                 getStream().setVideoBitrateOnFly(bitrate);
             });
-            bitrateAdapter.setMaxBitrate(bitrate * 1024);
+            bitrateAdapter.setMaxBitrate(bitrate);
         } else {
             Log.d(LOGTAG, "Not doing adaptive bitrate");
         }
@@ -1015,10 +1041,14 @@ public class Camera2Service extends Service implements ConnectChecker,
     public boolean prepareEncoders() {
         if (photoSession || getStream().isRecording() || getStream().isStreaming()) return false;
         Log.d(LOGTAG, "prepareEncoders");
-        /*if (prepareAudio && prepareVideo) {
-            Log.d(LOGTAG, "already prepared");
+        // A fresh 16:9 landscape preview already owns the correct AAC encoder and camera.
+        // Reuse it once. After stop the library may have adapted bitrate, so prepare again.
+        if (preparingStreamStart && reusablePreview && getStream().isOnPreview()
+                && getStream().getVideoSource().isRunning() && CameraHelper.getCameraOrientation(this) == 0) {
+            reusablePreview = false;
             return true;
-        }*/
+        }
+        reusablePreview = false;
         int width = resolution.getWidth();
         int height = resolution.getHeight();
 
@@ -1030,13 +1060,10 @@ public class Camera2Service extends Service implements ConnectChecker,
             getStream().setVideoCodec(VideoCodec.H264);
         }
 
-        videoOnlyMp4 = false;
-        if (stream && enable_audio && Objects.equals(audio_codec, AudioCodec.G711.name()) && !protocol.equals("srt") && !protocol.equals("udp")) {
-            videoOnlyMp4 = true;
+        if (stream && !record && enable_audio && Objects.equals(audio_codec, AudioCodec.G711.name()) && !protocol.equals("srt") && !protocol.equals("udp")) {
             getStream().setAudioCodec(AudioCodec.G711);
             Log.d(LOGTAG, "Set audio codec to G711");
-        } else if (stream && enable_audio && audio_codec.equals(AudioCodec.OPUS.name()) && !protocol.startsWith("rtmp")) {
-            videoOnlyMp4 = true;
+        } else if (stream && !record && enable_audio && audio_codec.equals(AudioCodec.OPUS.name()) && !protocol.startsWith("rtmp")) {
             getStream().setAudioCodec(AudioCodec.OPUS);
             Log.d(LOGTAG, "Set audio codec to OPUS");
         } else {
@@ -1052,7 +1079,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         addCert();
 
         if (getStream().isOnPreview())
-            getStream().stopPreview();
+            getStream().stopPreview(true);
 
         if (videoSource.equals(Preferences.VIDEO_SOURCE_USB)) {
             prepareVideo = getStream().prepareVideo(width, height, bitrate, fps);
@@ -1078,10 +1105,15 @@ public class Camera2Service extends Service implements ConnectChecker,
             gravity = preparingStreamStart && preferences.getBoolean("ms_horizon", false)
                     && width * 9 == height * 16 && sensorManager != null
                     ? sensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY) : null;
-            int rotation = gravity == null ? CameraHelper.getCameraOrientation(this) : 0;
+            boolean landscapeOutput = preparingStreamStart && width * 9 == height * 16;
+            int rotation = landscapeOutput ? 0 : CameraHelper.getCameraOrientation(this);
             prepareVideo = getStream().prepareVideo(width, height, bitrate, fps, 2, rotation);
             if (!(getStream().getVideoSource() instanceof Camera2Source))
                 getStream().changeVideoSource(new Camera2Source(getApplicationContext()));
+            if (landscapeOutput) {
+                getStream().setOrientation(270);
+                getStream().getGlInterface().setIsPortrait(false);
+            }
         }
 
         Log.d(LOGTAG, "Sample rate: " + samplerate + " stereo " + stereo);
@@ -1100,11 +1132,12 @@ public class Camera2Service extends Service implements ConnectChecker,
             getStream().changeAudioSource(meteredMic());
             Log.d(LOGTAG, "enabling audio");
         }
-        prepareAudio = getStream().prepareAudio(samplerate, stereo, audio_bitrate * 1024, echo_cancel, noise_reduction);
+        int rate = record && AudioCodec.G711.name().equals(audio_codec) ? 44100 : samplerate;
+        prepareAudio = getStream().prepareAudio(rate, stereo, audio_bitrate * 1000, echo_cancel, noise_reduction);
         if (!prepareAudio && enable_audio && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
             Log.w(LOGTAG, "Screen audio prepare failed; retrying with microphone");
             getStream().changeAudioSource(meteredMic());
-            prepareAudio = getStream().prepareAudio(samplerate, stereo, audio_bitrate * 1024, echo_cancel, noise_reduction);
+            prepareAudio = getStream().prepareAudio(rate, stereo, audio_bitrate * 1000, echo_cancel, noise_reduction);
         }
 
         // Only start preview when video was prepared. For screen capture, a stale MediaProjection
@@ -1113,6 +1146,7 @@ public class Camera2Service extends Service implements ConnectChecker,
         boolean skipPreviewForScreenStart = videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN) && preparingStreamStart;
         if (openGlView != null && openGlView.getHolder().getSurface().isValid() && prepareVideo && !skipPreviewForScreenStart) {
             try {
+                if (!getStream().getVideoSource().isRunning()) armStabilizer();
                 getStream().startPreview(openGlView, true);
             } catch (SecurityException e) {
                 Log.e(LOGTAG, "Failed to start preview, MediaProjection is no longer valid", e);
@@ -1127,6 +1161,10 @@ public class Camera2Service extends Service implements ConnectChecker,
         }
 
         Log.d(LOGTAG, "PrepareVideo: ".concat(String.valueOf(prepareVideo)).concat(" Audio ").concat(String.valueOf(prepareAudio)));
+        reusablePreview = !preparingStreamStart && prepareVideo && prepareAudio
+                && Preferences.VIDEO_SOURCE_DEFAULT.equals(videoSource)
+                && width * 9 == height * 16 && CameraHelper.getCameraOrientation(this) == 0
+                && !preferences.getBoolean("ms_horizon", false) && AudioCodec.AAC.name().equals(audio_codec);
         return prepareVideo && prepareAudio;
     }
 
@@ -1179,7 +1217,9 @@ public class Camera2Service extends Service implements ConnectChecker,
         fps = Integer.parseInt(preferences.getString(Preferences.VIDEO_FPS, Preferences.VIDEO_FPS_DEFAULT));
         record = preferences.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT);
         codec = preferences.getString(Preferences.VIDEO_CODEC, Preferences.VIDEO_CODEC_DEFAULT);
-        bitrate = Integer.parseInt(preferences.getString(Preferences.VIDEO_BITRATE, Preferences.VIDEO_BITRATE_DEFAULT));
+        // Preferences are kb/s. MediaCodec and the adaptive ceiling both use bits/s.
+        bitrate = 1000 * Math.min(50000, Math.max(100, Integer.parseInt(
+                preferences.getString(Preferences.VIDEO_BITRATE, Preferences.VIDEO_BITRATE_DEFAULT))));
         adaptive_bitrate = preferences.getBoolean(Preferences.VIDEO_ADAPTIVE_BITRATE, Preferences.VIDEO_ADAPTIVE_BITRATE_DEFAULT);
 
         /* Audio Preferences */
@@ -1196,6 +1236,14 @@ public class Camera2Service extends Service implements ConnectChecker,
             Log.d(LOGTAG, "Audio Codec " + audio_codec);
             stereo = preferences.getBoolean(Preferences.STEREO_AUDIO, Preferences.STEREO_AUDIO_DEFAULT);
             samplerate = Integer.parseInt(preferences.getString(Preferences.AUDIO_SAMPLE_RATE, Preferences.AUDIO_SAMPLE_RATE_DEFAULT));
+        }
+
+        cinematic = CinematicProfile.enabled(preferences);
+        if (cinematic || preferences.getBoolean("ms_recitation", false)) {
+            audio_codec = AudioCodec.AAC.name();
+            samplerate = 44100;
+            audio_bitrate = 128;
+            stereo = echo_cancel = noise_reduction = false;
         }
 
         /* ATAK Preferences */
@@ -1233,18 +1281,20 @@ public class Camera2Service extends Service implements ConnectChecker,
         Camera2Source camera2Source = new Camera2Source(getApplicationContext());
         ArrayList<Size> resolutions = new ArrayList<>(camera2Source.getCameraResolutions(CameraHelper.Facing.BACK));
         String resolutionPref = preferences.getString(Preferences.VIDEO_RESOLUTION, null);
-        if (resolutionPref == null) {
-            return new Size(1920, 1080);
-        }
+        Size hd = new Size(1280, 720);
+        if (resolutionPref == null && resolutions.contains(hd)) return hd;
         try {
-            int idx = Integer.parseInt(resolutionPref);
+            int idx = resolutionPref == null ? -1 : Integer.parseInt(resolutionPref);
             if (idx >= 0 && idx < resolutions.size()) {
-                return resolutions.get(idx);
+                Size chosen = resolutions.get(idx);
+                if (chosen.getWidth() * 9 == chosen.getHeight() * 16) return chosen;
+                if (resolutions.contains(hd)) return hd;
+                return chosen;
             }
         } catch (NumberFormatException e) {
             Log.w(LOGTAG, "Invalid VIDEO_RESOLUTION pref", e);
         }
-        return new Size(1920, 1080);
+        return resolutions.contains(hd) ? hd : new Size(1920, 1080);
     }
 
     /**
@@ -1328,7 +1378,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     @Override
     public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, @Nullable String s) {
         Log.d(LOGTAG, "onSharedPreferenceChanged");
-        if (s == null || s.equals(Preferences.TEXT_OVERLAY))
+        if (s == null || s.equals("ms_intro") || s.equals(Preferences.TEXT_OVERLAY))
             return;
 
         // The encoders cannot be prepared again while streaming or recording, RootEncoder throws
@@ -1365,8 +1415,15 @@ public class Camera2Service extends Service implements ConnectChecker,
             recordingFile = new File(folder, name + ".mp4");
             RecordingClock session = new RecordingClock();
             clock = session;
-            RecordController.RecordTracks tracks = videoOnlyMp4 ? RecordController.RecordTracks.VIDEO : null;
+            RecordController.RecordTracks tracks = enable_audio
+                    ? RecordController.RecordTracks.ALL : RecordController.RecordTracks.VIDEO;
             getStream().startRecord(recordingFile.getAbsolutePath(), tracks, new RecordingListener() {
+                private final java.util.concurrent.atomic.AtomicBoolean warned = new java.util.concurrent.atomic.AtomicBoolean();
+                @Override public void onError(Exception error) {
+                    if (warned.compareAndSet(false, true)) new Handler(Looper.getMainLooper()).post(() ->
+                            Toast.makeText(Camera2Service.this, R.string.ms_mux_error, Toast.LENGTH_LONG).show());
+                }
+
                 @Override public void onStatusChange(RecordController.Status status) {
                     super.onStatusChange(status);
                     long now = SystemClock.elapsedRealtime();
@@ -1511,31 +1568,32 @@ public class Camera2Service extends Service implements ConnectChecker,
 
                 if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)) {
                     Camera2Source camera2Source = (Camera2Source) getStream().getVideoSource();
-                    if (!camera2Source.isAutoFocusEnabled())
+                    if (!cinematic && !camera2Source.isAutoFocusEnabled())
                         camera2Source.enableAutoFocus();
                 }
 
-                if (record && videoOnlyMp4) {
-                    // Install before the first format callbacks. setRecordController copies
-                    // the network codec, so reset the MP4 codec hint afterwards.
-                    AndroidMuxerRecordController muxer = new AndroidMuxerRecordController();
+                if (record) {
+                    // Install before either encoder can publish its output format.
+                    PausableMp4 muxer = new PausableMp4(fps);
                     getStream().setRecordController(muxer);
-                    muxer.setAudioCodec(AudioCodec.AAC);
-                }
-                if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT) && gravity != null) {
-                    HorizonFilter filter = new HorizonFilter();
-                    if (sensorManager.registerListener(filter, gravity, SensorManager.SENSOR_DELAY_GAME)) {
-                        horizon = filter;
-                        getStream().setOrientation(270);
-                        getStream().getGlInterface().setIsPortrait(false);
-                        if (getStream().getGlInterface().filtersCount() == 0)
-                            getStream().getGlInterface().addFilter(new com.pedro.encoder.input.gl.render.filters.NoFilterRender());
-                        getStream().getGlInterface().addFilter(filter);
-                    }
                 }
                 if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)
-                        && preferences.getBoolean("ms_horizon", false) && horizon == null)
-                    Toast.makeText(this, R.string.ms_horizon_unavailable, Toast.LENGTH_LONG).show();
+                        && resolution.getWidth() * 9 == resolution.getHeight() * 16) {
+                    // Keep a fixed landscape canvas. The ticker is composed after this transform.
+                    horizon = new HorizonFilter();
+                    followDisplay();
+                    boolean tracking = gravity != null && sensorManager.registerListener(
+                            horizon, gravity, SensorManager.SENSOR_DELAY_GAME);
+                    if (!tracking && preferences.getBoolean("ms_horizon", false))
+                        Toast.makeText(this, R.string.ms_horizon_unavailable, Toast.LENGTH_LONG).show();
+                    if (getStream().getGlInterface().filtersCount() == 0)
+                        getStream().getGlInterface().addFilter(new com.pedro.encoder.input.gl.render.filters.NoFilterRender());
+                    getStream().getGlInterface().addFilter(horizon);
+                    if (stream && preferences.getBoolean("ms_intro", false)) {
+                        intro = IntroCard.start(this, getStream().getGlInterface());
+                        if (intro == null) Toast.makeText(this, R.string.ms_intro_error, Toast.LENGTH_LONG).show();
+                    }
+                }
                 String tickerText = preferences.getString(MsTicker.KEY, "").trim().replaceAll("[\\r\\n]+", " ");
                 if ((stream || record) && !tickerText.isEmpty()) {
                     ticker = new MsTicker(getStream().getGlInterface(), tickerText);
@@ -1549,6 +1607,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                             getStream().getStreamClient().setReTries(Integer.MAX_VALUE);
                         getStream().startStream(url);
                     } catch (RuntimeException failure) {
+                        endIntro();
                         liveStatus = R.string.ms_offline;
                         if (failure instanceof SecurityException && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
                             mediaProjection = null;
@@ -1583,7 +1642,7 @@ public class Camera2Service extends Service implements ConnectChecker,
                 // When streaming screen, stop local preview so we don't recursively display the captured screen.
                 if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN) && getStream().isOnPreview()) {
                     Log.d(LOGTAG, "Stopping local preview while streaming screen");
-                    getStream().stopPreview();
+                    getStream().stopPreview(true);
                 }
 
                 startRecording();
@@ -1615,6 +1674,11 @@ public class Camera2Service extends Service implements ConnectChecker,
 
         releaseNetworkResources();
         stopRecording();
+        if (Preferences.VIDEO_SOURCE_DEFAULT.equals(videoSource) && getStream().isOnPreview()) {
+            int orientation = CameraHelper.getCameraOrientation(this);
+            getStream().setOrientation(orientation == 0 ? 270 : orientation - 90);
+            getStream().getGlInterface().setIsPortrait(orientation % 180 != 0);
+        }
 
         // Only show the "Ready to Stream" message if there is no error
         if (error != null && broadcastIntent != null) {
@@ -1626,6 +1690,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     private void releaseNetworkResources() {
+        endIntro();
         bitrateAdapter = null;
         if (tcpClient != null) {
             Log.d(LOGTAG, "Stopping TcpClient");
@@ -1646,14 +1711,14 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     public void take_photo() {
         getStream().getGlInterface().takePhoto(bitmap -> {
-
             new Thread(() -> {
                 try {
                     PhotoStore.save(this, bitmap);
-                    sendBroadcast(new Intent(TOOK_PICTURE).setPackage(getPackageName()));
                     showNotification(getString(R.string.saved_photo), true);
                 } catch (IOException | RuntimeException failed) {
                     showNotification(getString(R.string.saved_photo_failed), false);
+                } finally {
+                    sendBroadcast(new Intent(TOOK_PICTURE).setPackage(getPackageName()));
                 }
             }, "MS-photo").start();
         });

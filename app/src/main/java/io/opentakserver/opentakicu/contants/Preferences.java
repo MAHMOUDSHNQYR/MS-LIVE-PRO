@@ -37,7 +37,7 @@ public class Preferences {
     public static final String VIDEO_RESOLUTION = "resolution";
     public static final String VIDEO_RESOLUTION_DEFAULT = "0";
     public static final String VIDEO_BITRATE = "bitrate";
-    public static final String VIDEO_BITRATE_DEFAULT = "1000";
+    public static final String VIDEO_BITRATE_DEFAULT = "2000";
     public static final String VIDEO_ADAPTIVE_BITRATE = "adaptive_bitrate";
     public static final boolean VIDEO_ADAPTIVE_BITRATE_DEFAULT = true;
     public static final String VIDEO_FPS = "fps";
