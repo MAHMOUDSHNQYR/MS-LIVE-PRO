@@ -7,6 +7,8 @@ import android.hardware.camera2.CameraExtensionCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.os.Build;
 import android.util.SizeF;
+import android.util.Size;
+import android.graphics.ImageFormat;
 import androidx.appcompat.app.AlertDialog;
 import java.util.Arrays;
 import java.util.List;
@@ -34,6 +36,15 @@ final class LensReport {
         return context.getString(value ? R.string.yes : R.string.no);
     }
 
+    static int gcd(int a, int b) {
+        while (b != 0) {
+            int remainder = a % b;
+            a = b;
+            b = remainder;
+        }
+        return a;
+    }
+
     private static String read(Context context) {
         CameraManager manager = context.getSystemService(CameraManager.class);
         StringBuilder out = new StringBuilder(context.getString(R.string.lens_note));
@@ -57,14 +68,35 @@ final class LensReport {
                     }
                     android.hardware.camera2.params.StreamConfigurationMap map =
                             c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                    StringBuilder formats = new StringBuilder();
+                    if (Build.VERSION.SDK_INT >= 28 && capabilities != null && Arrays.stream(capabilities)
+                            .anyMatch(v -> v == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA)) {
+                        formats.append("\n").append(context.getString(R.string.logical, c.getPhysicalCameraIds().toString()));
+                    }
                     if (map != null) {
-                        android.util.Range<Integer>[] rates = map.getHighSpeedVideoFpsRanges();
-                        if (rates != null && rates.length != 0) {
-                            int maximum = 0;
-                            for (android.util.Range<Integer> rate : rates) {
-                                maximum = Math.max(maximum, rate.getUpper());
+                        boolean raw = capabilities != null && Arrays.stream(capabilities)
+                                .anyMatch(v -> v == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
+                                && map.isOutputSupportedFor(ImageFormat.RAW_SENSOR);
+                        formats.append("\nRAW · ").append(supported(context, raw));
+                        formats.append("\n").append(context.getString(R.string.jpeg_sizes));
+                        java.util.Set<Size> jpeg = new java.util.LinkedHashSet<>();
+                        Size[] regular = map.getOutputSizes(ImageFormat.JPEG);
+                        Size[] high = map.getHighResolutionOutputSizes(ImageFormat.JPEG);
+                        if (regular != null) jpeg.addAll(Arrays.asList(regular));
+                        if (high != null) jpeg.addAll(Arrays.asList(high));
+                        for (Size resolution : jpeg) {
+                            int w = resolution.getWidth(), h = resolution.getHeight();
+                            int divisor = gcd(w, h);
+                            formats.append("\n").append(resolution).append(" · ")
+                                    .append(w / divisor).append(":").append(h / divisor);
+                        }
+                        Size[] sizes = map.getHighSpeedVideoSizes();
+                        if (sizes != null && sizes.length > 0) {
+                            formats.append("\n").append(context.getString(R.string.high_speed));
+                            for (Size resolution : sizes) {
+                                formats.append("\n").append(resolution).append(" · ")
+                                        .append(Arrays.toString(map.getHighSpeedVideoFpsRangesFor(resolution)));
                             }
-                            fast += " · " + context.getString(R.string.settings_summary_fps, String.valueOf(maximum));
                         }
                     }
                     if (Build.VERSION.SDK_INT >= 31) {
@@ -78,7 +110,7 @@ final class LensReport {
                     }
                     out.append("\n\n").append(context.getString(R.string.lens_info, id, context.getString(side),
                             lengths == null ? "—" : Arrays.toString(lengths), size == null ? "—" : size,
-                            manual, fast, portrait, night));
+                            manual, fast, portrait, night)).append(formats);
                 } catch (Exception unavailable) {
                     out.append("\n").append(id).append(" · ").append(context.getString(R.string.lens_error));
                 }

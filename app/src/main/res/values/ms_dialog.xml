@@ -1,0 +1,11 @@
+<resources>
+    <style name="MsDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">#071426</item>
+        <item name="colorSurfaceContainerHigh">#071426</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="colorOnSurfaceVariant">#FFF3D2</item>
+        <item name="colorPrimary">#D4AF37</item>
+        <item name="colorAccent">#D4AF37</item>
+        <item name="android:windowBackground">@drawable/ms_badge</item>
+    </style>
+</resources>

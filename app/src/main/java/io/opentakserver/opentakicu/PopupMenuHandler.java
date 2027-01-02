@@ -94,7 +94,7 @@ public class PopupMenuHandler implements SharedPreferences.OnSharedPreferenceCha
         this.context = context;
         pref = PreferenceManager.getDefaultSharedPreferences(context);
         pref.registerOnSharedPreferenceChangeListener(this);
-        pathName = pref.getString(Preferences.STREAM_PATH, "my_path");
+        pathName = "MS LIVE PRO";
         showText = pref.getBoolean(Preferences.TEXT_OVERLAY, Preferences.TEXT_OVERLAY_DEFAULT);
         timestampTimeZone = pref.getBoolean(Preferences.TEXT_OVERLAY_TIMEZONE, Preferences.TEXT_OVERLAY_TIMEZONE_DEFAULT);
         locationManager = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);

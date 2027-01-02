@@ -366,7 +366,8 @@ public class OnBoardingActivity extends AppIntro {
             } else {
                 String text = (String) value;
                 configData.putString(DEEPLINK_PREFIX + key, text);
-                display = Preferences.STREAM_PASSWORD.equals(key) && !text.isEmpty() ? "********" : text;
+                display = Preferences.STREAM_ADDRESS.equals(key) ? StreamUrlUtils.publicHost(text)
+                        : (Preferences.STREAM_PASSWORD.equals(key) || Preferences.STREAM_PATH.equals(key)) && !text.isEmpty() ? "********" : text;
             }
 
             msg.append(getString(R.string.import_label_format, getString(importLabel(key)), display)).append("\n");
@@ -375,7 +376,7 @@ public class OnBoardingActivity extends AppIntro {
         if (!result.rejected.isEmpty()) {
             msg.append("\n").append(getString(R.string.import_rejected_header)).append("\n");
             for (Map.Entry<String, String> rejected : result.rejected.entrySet()) {
-                msg.append(rejected.getKey()).append(" = ").append(rejected.getValue()).append("\n");
+                msg.append(rejected.getKey()).append("\n");
             }
         }
 

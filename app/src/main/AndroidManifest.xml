@@ -79,6 +79,7 @@
         </activity>
         <activity android:name=".OnBoardingActivity" />
         <activity android:name=".SettingsActivity" />
+        <activity android:name=".PhotoActivity" android:exported="false" android:screenOrientation="fullSensor" />
 
         <!--Show up in ATAK's plugin list-->
         <activity

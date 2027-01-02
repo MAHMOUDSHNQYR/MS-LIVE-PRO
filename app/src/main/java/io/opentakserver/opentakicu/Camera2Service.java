@@ -474,7 +474,24 @@ public class Camera2Service extends Service implements ConnectChecker,
         return  new RtspStream(getApplicationContext(), this);
     }
 
+    private boolean photoSession;
+
+    boolean enterPhotoSession() {
+        if (photoSession || getStream().isStreaming() || getStream().isRecording()) return false;
+        getStream().stopPreview(true);
+        photoSession = true;
+        return true;
+    }
+
+    boolean inPhotoSession() { return photoSession; }
+
+    void leavePhotoSession() {
+        photoSession = false;
+        applyPendingSettings();
+    }
+
     public void startPreview(OpenGlView openGlView) {
+        if (photoSession) return;
         this.openGlView = openGlView;
         // For screen source, never show screen capture in the local preview while streaming,
         // to avoid a recursive feedback loop. Preview is only used as a camera fallback.
@@ -823,7 +840,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     @Override
     public void onAuthError() {
         Log.d(LOGTAG, "Auth error");
-        stopStream(getString(R.string.auth_error), AUTH_ERROR);
+        networkFailed(StreamFailure.AUTH);
     }
 
     @Override
@@ -833,8 +850,29 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     @Override
     public void onConnectionFailed(@NonNull String reason) {
-        Log.e(LOGTAG, "Connection failed: ".concat(reason));
-        stopStream(getString(R.string.connection_failed), CONNECTION_FAILED);
+        networkFailed(StreamFailure.classify(reason));
+    }
+
+    // Serialize with startRecord and user stop, even for synchronous client callbacks.
+    void networkFailed(StreamFailure failure) {
+        StreamBase source = getStream();
+        new Handler(Looper.getMainLooper()).post(() -> {
+            StreamFailure.Action action = StreamFailure.action(source == getStream(),
+                    source.isStreaming(), source.isRecording());
+            if (action == StreamFailure.Action.IGNORE) return;
+            int message = failure == StreamFailure.AUTH ? R.string.live_auth_failed
+                    : failure == StreamFailure.NETWORK ? R.string.network_lost : R.string.live_failed;
+            if (action == StreamFailure.Action.STOP_SESSION) {
+                stopStream(getString(message), CONNECTION_FAILED);
+                return;
+            }
+            // RootEncoder keeps the audio/video sources running while the muxer is active.
+            source.stopStream();
+            releaseNetworkResources();
+            String notice = getString(R.string.record_continues, getString(message));
+            showNotification(notice, false);
+            Toast.makeText(this, notice, Toast.LENGTH_LONG).show();
+        });
     }
 
     @Override
@@ -858,13 +896,14 @@ public class Camera2Service extends Service implements ConnectChecker,
 
     @Override
     public void onDisconnect() {
-
+        if (getStream().isStreaming()) networkFailed(StreamFailure.CONNECTION);
     }
 
     @Override
     public void onNewBitrate(final long bitrate) {
-        if (bitrateAdapter != null) {
-            bitrateAdapter.adaptBitrate(bitrate, getStream().getStreamClient().hasCongestion());
+        BitrateAdapter adapter = bitrateAdapter;
+        if (adapter != null && getStream().isStreaming()) {
+            adapter.adaptBitrate(bitrate, getStream().getStreamClient().hasCongestion());
             Intent intent = new Intent(NEW_BITRATE);
             intent.putExtra(NEW_BITRATE, bitrate);
             getApplicationContext().sendBroadcast(intent);
@@ -906,6 +945,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     public boolean prepareEncoders() {
+        if (photoSession) return false;
         Log.d(LOGTAG, "prepareEncoders");
         /*if (prepareAudio && prepareVideo) {
             Log.d(LOGTAG, "already prepared");
@@ -1219,7 +1259,7 @@ public class Camera2Service extends Service implements ConnectChecker,
 
         // The encoders cannot be prepared again while streaming or recording, RootEncoder throws
         // IllegalStateException. Apply the change after the stream and recording have stopped.
-        if (getStream().isStreaming() || getStream().isRecording()) {
+        if (photoSession || getStream().isStreaming() || getStream().isRecording()) {
             Log.d(LOGTAG, "Setting " + s + " changed while streaming, applying after stop");
             settingsChangePending = true;
             return;
@@ -1298,7 +1338,7 @@ public class Camera2Service extends Service implements ConnectChecker,
     }
 
     void startStream(CaptureMode mode) {
-        if (mode == CaptureMode.PHOTO) return;
+        if (photoSession || mode == CaptureMode.PHOTO) return;
         Log.d(LOGTAG, "startStream");
         if (!getStream().isStreaming() && !getStream().isRecording()) {
             stream = mode == CaptureMode.LIVE;
@@ -1392,7 +1432,6 @@ public class Camera2Service extends Service implements ConnectChecker,
                         Log.e(LOGTAG, "Failed to send UDP CoT", e);
                     }
                 }
-                Log.d(LOGTAG, StreamUrlUtils.redactUrl(url));
 
                 if (videoSource.equals(Preferences.VIDEO_SOURCE_DEFAULT)) {
                     Camera2Source camera2Source = (Camera2Source) getStream().getVideoSource();
@@ -1414,22 +1453,26 @@ public class Camera2Service extends Service implements ConnectChecker,
                 if (stream) {
                     try {
                         getStream().startStream(url);
-                    } catch (SecurityException e) {
-                        closeTicker();
-                        Log.e(LOGTAG, "Failed to start stream, MediaProjection is no longer valid", e);
-                        if (videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
+                    } catch (RuntimeException failure) {
+                        if (failure instanceof SecurityException && videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) {
                             mediaProjection = null;
-                            showNotification(getString(R.string.error_preparing_stream), false);
                         }
+                        // A rejected transport can fail before startSources. Reset it before a local start.
+                        if (getStream().isStreaming()) getStream().stopStream();
+                        if (record && !videoSource.equals(Preferences.VIDEO_SOURCE_SCREEN)) startRecording();
+                        if (!getStream().isRecording()) closeTicker();
+                        String message = getString(R.string.live_failed);
+                        if (getStream().isRecording()) message = getString(R.string.record_continues, message);
+                        showNotification(message, false);
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
                         return;
                     }
-                    Log.d(LOGTAG, "Started stream to ".concat(StreamUrlUtils.redactUrl(url)));
                     if (send_cot && hasLocationPermission()) {
                         _locManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 5000, 0, _locListener);
-                        postVideoStream();
+                        if (!protocol.startsWith("rtmp")) postVideoStream();
                         if (!protocol.equals("udp")) {
                             Log.d(LOGTAG, "Starting Tcp Thread");
-                            tcpClient = new TcpClient(getApplicationContext(), address, port, message -> Log.d(LOGTAG, message));
+                            tcpClient = new TcpClient(getApplicationContext(), address, port, message -> Log.d(LOGTAG, "TAK message received"));
                             tcpClientThread = new Thread(tcpClient);
                             tcpClientThread.start();
                         }
@@ -1474,29 +1517,35 @@ public class Camera2Service extends Service implements ConnectChecker,
         if (getStream().isStreaming())
             getStream().stopStream();
 
+        releaseNetworkResources();
+        stopRecording();
+
+        // Only show the "Ready to Stream" message if there is no error
+        if (error != null && broadcastIntent != null) {
+            showNotification(error, false);
+            getApplicationContext().sendBroadcast(new Intent(broadcastIntent).setPackage(getPackageName()));
+        } else {
+            showNotification(getString(R.string.ready_to_stream), true);
+        }
+    }
+
+    private void releaseNetworkResources() {
+        bitrateAdapter = null;
         if (tcpClient != null) {
             Log.d(LOGTAG, "Stopping TcpClient");
             tcpClient.setmRun(false);
             tcpClientThread.interrupt();
+            tcpClient = null;
         }
 
         if (multicastClient != null) {
             multicastClient = null;
         }
 
-        stopRecording();
         sensorManager.unregisterListener(this, magnetometer);
         sensorManager.unregisterListener(this, accelerometer);
 
         _locManager.removeUpdates(_locListener);
-
-        // Only show the "Ready to Stream" message if there is no error
-        if (error != null && broadcastIntent != null) {
-            showNotification(error, false);
-            getApplicationContext().sendBroadcast(new Intent(broadcastIntent));
-        } else {
-            showNotification(getString(R.string.ready_to_stream), true);
-        }
     }
 
     public void take_photo() {
@@ -1567,12 +1616,12 @@ public class Camera2Service extends Service implements ConnectChecker,
                 Point point = new Point(location.getLatitude(), location.getLongitude(), location.getAltitude());
                 event.setPoint(point);
 
-                Contact contact = new Contact(path);
+                Contact contact = new Contact(protocol.startsWith("rtmp") ? uid : path);
 
                 String url = protocol.concat("://").concat(address).concat(":").concat(String.valueOf(port));
 
                 ConnectionEntry connectionEntry = null;
-                if (send_stream_details) {
+                if (send_stream_details && !protocol.startsWith("rtmp")) {
                     connectionEntry = new ConnectionEntry(address, path, uid, port, path, protocol);
                     if (protocol.equals("udp")) {
                         connectionEntry.setRtspReliable(0);

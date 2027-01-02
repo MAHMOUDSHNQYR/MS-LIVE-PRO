@@ -15,6 +15,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:paddingHorizontal="8dp"
+            android:singleLine="true"
+            android:background="@drawable/ms_badge"
+            android:paddingVertical="7dp"
             android:textDirection="ltr"
             android:fontFamily="monospace"
             android:textStyle="bold"
@@ -60,8 +63,8 @@
         android:background="#C0071426"
         android:paddingHorizontal="10dp"
         android:paddingVertical="4dp">
-        <TextView android:id="@+id/stream_path_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D4AF37" />
-        <TextView android:id="@+id/bitrate_value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:textColor="#FFFFFF" />
+        <TextView android:id="@+id/stream_path_name" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#D4AF37" />
+        <TextView android:id="@+id/bitrate_value" android:singleLine="true" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="8dp" android:textColor="#FFFFFF" />
         <TextView android:id="@+id/location_fix_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
         <TextView android:id="@+id/recording_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
         <TextView android:id="@+id/atak_connection_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />

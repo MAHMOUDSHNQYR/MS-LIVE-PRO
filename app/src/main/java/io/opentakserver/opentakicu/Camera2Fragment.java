@@ -89,6 +89,23 @@ public class Camera2Fragment extends Fragment
     private FirebaseAnalytics mFirebaseAnalytics;
 
     private ActivityResultLauncher<Intent> screenCaptureLauncher;
+    private ActivityResultLauncher<Intent> photoLauncher;
+
+    private void openPhotoCamera() {
+        if (camera_service == null || busy || service_bound || awaitingScreenCapturePermission
+                || !camera_service.enterPhotoSession()) {
+            Toast.makeText(activity, R.string.photo_locked, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            photoLauncher.launch(new Intent(activity, PhotoActivity.class));
+        } catch (RuntimeException unavailable) {
+            camera_service.leavePhotoSession();
+            camera_service.startPreview(openGlView);
+            Toast.makeText(activity, R.string.photo_error, Toast.LENGTH_LONG).show();
+        }
+    }
+
 
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceBundle) {
@@ -163,6 +180,7 @@ public class Camera2Fragment extends Fragment
                 Log.d(LOGTAG, "Exiting app");
                 activity.finishAndRemoveTask();
             } else if (action != null && action.equals(Camera2Service.START_STREAM)) {
+                if (camera_service != null && camera_service.inPhotoSession()) return;
                 if (!service_bound) {
                     activity.bindService(new Intent(activity, Camera2Service.class), mConnection, Context.BIND_IMPORTANT);
                     bStartStop.setImageResource(R.drawable.stop);
@@ -178,6 +196,7 @@ public class Camera2Fragment extends Fragment
                     activity.unbindService(mConnection);
 
                 service_bound = false;
+                setPreviewSurfaceSecure(false);
                 unlockScreenOrientation();
                 if (pref.getBoolean(Preferences.RECORD_VIDEO, Preferences.RECORD_VIDEO_DEFAULT)) {
                     tvRecording.setText(R.string.no);
@@ -240,10 +259,7 @@ public class Camera2Fragment extends Fragment
                 return;
             }
             if (!service.getStream().isStreaming()) return;
-            Context appContext = service.getApplicationContext();
-            service.stopStream(appContext.getString(R.string.network_lost), Camera2Service.CONNECTION_FAILED);
-            new Handler(Looper.getMainLooper()).post(() ->
-                    Toast.makeText(appContext, R.string.network_lost, Toast.LENGTH_LONG).show());
+            service.networkFailed(StreamFailure.NETWORK);
         }
 
         @Override
@@ -264,6 +280,10 @@ public class Camera2Fragment extends Fragment
         mode = preferredMode();
         pref.registerOnSharedPreferenceChangeListener(this);
 
+        photoLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            // Reattach the video preview from onResume after CameraX has stopped.
+            if (camera_service != null) camera_service.leavePhotoSession();
+        });
         screenCaptureLauncher = registerForActivityResult(
                 new ActivityResultContracts.StartActivityForResult(),
                 result -> {
@@ -415,6 +435,7 @@ public class Camera2Fragment extends Fragment
     @Override
     public void onResume() {
         super.onResume();
+        if (camera_service != null && camera_service.inPhotoSession()) camera_service.leavePhotoSession();
         handler.removeCallbacks(msTimerTick);
         handler.post(msTimerTick);
         Log.d(LOGTAG, "onResume");
@@ -512,6 +533,10 @@ public class Camera2Fragment extends Fragment
         @Override public void run() {
             boolean recording = camera_service != null && camera_service.getStream().isRecording();
             boolean streaming = camera_service != null && camera_service.getStream().isStreaming();
+            if (busy && recording && !streaming && mode == CaptureMode.LIVE) {
+                mode = CaptureMode.VIDEO;
+                renderControls(true);
+            }
             if (busy != (recording || streaming)) {
                 if (streaming) mode = CaptureMode.LIVE;
                 else if (recording) mode = CaptureMode.VIDEO;
@@ -550,6 +575,8 @@ public class Camera2Fragment extends Fragment
         pictureButton.setOnClickListener(this);
 
         openGlView = activity.findViewById(R.id.openGlView);
+        openGlView.setZOrderOnTop(false);
+        openGlView.setZOrderMediaOverlay(false);
         openGlView.getHolder().addCallback(this);
         openGlView.setOnTouchListener(this);
 
@@ -594,7 +621,7 @@ public class Camera2Fragment extends Fragment
             toolsUntil = show ? android.os.SystemClock.elapsedRealtime() + 5000 : 0;
             tools.setVisibility(show ? View.VISIBLE : View.GONE);
         });
-        activity.findViewById(R.id.mode_photo).setOnClickListener(v -> selectMode(CaptureMode.PHOTO));
+        activity.findViewById(R.id.mode_photo).setOnClickListener(v -> openPhotoCamera());
         activity.findViewById(R.id.mode_video).setOnClickListener(v -> selectMode(CaptureMode.VIDEO));
         activity.findViewById(R.id.mode_live).setOnClickListener(v -> selectMode(CaptureMode.LIVE));
         activity.findViewById(R.id.mode_more).setOnClickListener(v -> LensReport.show(activity));
@@ -609,6 +636,9 @@ public class Camera2Fragment extends Fragment
     }
 
     private void setPreviewSurfaceSecure(boolean secure) {
+        int flag = android.view.WindowManager.LayoutParams.FLAG_SECURE;
+        if (secure) activity.getWindow().addFlags(flag);
+        else activity.getWindow().clearFlags(flag);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && openGlView instanceof SurfaceView) {
             ((SurfaceView) openGlView).setSecure(secure);
             Log.d(LOGTAG, "setPreviewSurfaceSecure: " + secure);
@@ -633,9 +663,9 @@ public class Camera2Fragment extends Fragment
             if (!camera_service.getStream().isRecording() && !camera_service.getStream().isStreaming()) {
                 activity.unbindService(this);
                 service_bound = false;
+                setPreviewSurfaceSecure(false);
                 unlockScreenOrientation();
                 renderControls(false);
-                setPreviewSurfaceSecure(false);
                 screenCaptureOverlay.setVisibility(View.GONE);
                 openGlView.setVisibility(View.VISIBLE);
                 return;
@@ -745,9 +775,9 @@ public class Camera2Fragment extends Fragment
                 camera_service.stopStream(null, null);
                 activity.unbindService(mConnection);
                 service_bound = false;
+                setPreviewSurfaceSecure(false);
                 unlockScreenOrientation();
                 setStatusState();
-                setPreviewSurfaceSecure(false);
                 if (screenCaptureOverlay != null) {
                     screenCaptureOverlay.setVisibility(View.GONE);
                 }
@@ -784,6 +814,10 @@ public class Camera2Fragment extends Fragment
             else flashlight.setImageResource(R.drawable.flashlight_off);
 
         } else if (id == R.id.pictureButton) {
+            if (mode == CaptureMode.PHOTO && !service_bound && !busy) {
+                openPhotoCamera();
+                return;
+            }
             activity.runOnUiThread(() -> whiteOverlay.setVisibility(View.VISIBLE));
             camera_service.take_photo();
         } else if (id == R.id.videoSource) {
@@ -844,10 +878,10 @@ public class Camera2Fragment extends Fragment
         View newView = inflater.inflate(R.layout.camera2_fragment, null);
         ViewGroup rootView = (ViewGroup) requireView();
         rootView.removeAllViews();
-        rootView.addView(newView);
+        rootView.addView(newView, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 
         getViews();
-        if (camera_service == null) return;
+        if (camera_service == null || camera_service.inPhotoSession()) return;
 
         camera_service.stopPreview();
         if (!camera_service.getStream().isStreaming() && !camera_service.getStream().isRecording()) {

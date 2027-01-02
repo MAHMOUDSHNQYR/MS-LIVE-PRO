@@ -5,6 +5,7 @@
         <item name="android:layout_margin">4dp</item>
         <item name="fabCustomSize">48dp</item>
         <item name="useCompatPadding">false</item>
+        <item name="android:alpha">1</item>
         <item name="tint">#D4AF37</item>
         <item name="backgroundTint">#071426</item>
         <item name="rippleColor">#66F4D477</item>
@@ -13,6 +14,7 @@
     <style name="MsMode" parent="Widget.AppCompat.TextView">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">48dp</item>
+        <item name="android:singleLine">true</item>
         <item name="android:minWidth">52dp</item>
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:gravity">center</item>

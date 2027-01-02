@@ -277,7 +277,9 @@ public class TcpClient extends Thread implements SharedPreferences.OnSharedPrefe
         atak_client_cert = prefs.getString(Preferences.ATAK_SERVER_SSL_CLIENT_CERTIFICATE, Preferences.ATAK_SERVER_SSL_CLIENT_CERTIFICATE_DEFAULT);
         atak_client_cert_password = prefs.getString(Preferences.ATAK_SERVER_SSL_CLIENT_CERTIFICATE_PASSWORD, Preferences.ATAK_SERVER_SSL_CLIENT_CERTIFICATE_PASSWORD_DEFAULT);
         uid = prefs.getString(Preferences.UID, Preferences.UID_DEFAULT);
-        path = prefs.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT);
+        String transport = prefs.getString(Preferences.STREAM_PROTOCOL, Preferences.STREAM_PROTOCOL_DEFAULT);
+        path = transport.startsWith("rtmp") ? "MS LIVE PRO"
+                : prefs.getString(Preferences.STREAM_PATH, Preferences.STREAM_PATH_DEFAULT);
     }
 
     @Override

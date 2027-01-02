@@ -51,7 +51,7 @@ public class SettingsFragment extends PreferenceFragmentCompat {
         String protocol = prefs.getString(Preferences.STREAM_PROTOCOL, Preferences.STREAM_PROTOCOL_DEFAULT);
         String address = prefs.getString(Preferences.STREAM_ADDRESS, Preferences.STREAM_ADDRESS_DEFAULT);
         String port = prefs.getString(Preferences.STREAM_PORT, Preferences.STREAM_PORT_DEFAULT);
-        return protocol.toUpperCase(Locale.ROOT) + " · " + address + ":" + port;
+        return protocol.toUpperCase(Locale.ROOT) + " · " + StreamUrlUtils.publicHost(address) + ":" + port;
     }
 
     private String videoSummary(SharedPreferences prefs) {

@@ -92,6 +92,14 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat implemen
     @Override
     public void onCreatePreferences(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
         setPreferencesFromResource(R.xml.streaming_preferences, rootKey);
+        androidx.preference.EditTextPreference host = findPreference(Preferences.STREAM_ADDRESS);
+        host.setSummaryProvider(preference ->
+                io.opentakserver.opentakicu.StreamUrlUtils.publicHost(host.getText()));
+        androidx.preference.EditTextPreference path = findPreference(Preferences.STREAM_PATH);
+        path.setOnBindEditTextListener(edit -> {
+            edit.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            edit.setTextDirection(android.view.View.TEXT_DIRECTION_LTR);
+        });
         findPreference(Preferences.STREAM_CERTIFICATE).setOnPreferenceClickListener(this);
         findPreference("test_certificate").setOnPreferenceClickListener(this);
     }
@@ -207,12 +215,12 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat implemen
             try {
                 Inet4Address address = (Inet4Address) Inet4Address.getByName((String) newValue);
                 if (!address.isMulticastAddress()) {
-                    Log.e(LOGTAG, "Protocol is UDP but " + address + " is not multicast");
+                    Log.e(LOGTAG, "Invalid multicast address");
                     showNotification(getString(R.string.error), getString(R.string.invalid_multicast_ip_message));
                     return false;
                 }
             } catch (UnknownHostException|NetworkOnMainThreadException e) {
-                Log.e(LOGTAG, "Invalid IP address", e);
+                Log.e(LOGTAG, "Invalid IP address");
                 showNotification(getString(R.string.error), getString(R.string.invalid_ip));
                 return false;
             }

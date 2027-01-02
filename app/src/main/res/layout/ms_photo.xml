@@ -1,0 +1,50 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/photo_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#071426"
+    android:orientation="vertical">
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical">
+            <TextView android:id="@+id/photo_back" style="@style/MsMode" android:text="@string/photo_back" />
+            <TextView android:id="@+id/photo_lens" style="@style/MsMode" android:textColor="#D4AF37" />
+            <TextView android:id="@+id/photo_size" style="@style/MsMode" android:textDirection="ltr" />
+            <TextView android:id="@+id/photo_lock" style="@style/MsMode" android:visibility="gone" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/still_preview"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <HorizontalScrollView
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/still_modes"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </HorizontalScrollView>
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/photo_capture"
+            style="@style/MsCameraButton"
+            android:contentDescription="@string/take_photo"
+            android:enabled="false"
+            android:src="@drawable/camera" />
+    </LinearLayout>
+</LinearLayout>

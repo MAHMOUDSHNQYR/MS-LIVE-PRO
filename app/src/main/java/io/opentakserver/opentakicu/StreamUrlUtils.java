@@ -56,4 +56,9 @@ public final class StreamUrlUtils {
         redacted = USER_INFO_PASSWORD.matcher(redacted).replaceAll("$1***@");
         return redacted;
     }
+
+    // Only expose a bare host. A pasted publishing URL can carry a stream key in its path or query.
+    public static String publicHost(String address) {
+        return address != null && address.matches("[a-zA-Z0-9._:\\[\\]-]+") ? address : "••••";
+    }
 }
